@@ -209,14 +209,13 @@ static u32 said;                                       /* what the menu itself s
 static int quicker;                                    /* 1: the menu has just said something, and so nothing was said here */
 
 /* 1: the menu's last word in the queue is not known here yet: DiPO.exe is still to come to it, and one of ours right behind it would wipe it out, the
- * camera's too. Only once for each: a word that is still there at the next question has been taken in, or passed over. After nis057489's Sensus-CarPlay-Core. */
-static u32 passed = 99;
+ * camera's too. For three seconds at most: a word that is still there then has been taken in, or passed over. After nis057489's Sensus-CarPlay-Core. */
+static u32 passed = 99, passed_at;
 static int unheard(void)
 {
   u32 last = calls->data[1];
-  if (calls->data[0] || last == said || last == SAID_CARPLAY || last >= unit->other || last == passed) { passed = 99; return 0; }
-  LOG("[car] the menu has just said %u: that comes first", last);
-  passed = last;
+  if (calls->data[0] || last == said || last == SAID_CARPLAY || last >= unit->other || (last == passed && GetTickCount() - passed_at > 3000)) { passed = 99; return 0; }
+  if (last != passed) { LOG("[car] the menu has just said %u: that comes first", last); passed = last; passed_at = GetTickCount(); }
   return 1;
 }
 
@@ -384,7 +383,7 @@ static int look(void)                                  /* 0: DiPO.exe is not the
   is.settings = client ? word(client + unit->settings) : 0; is.told = told_first(client);
   if (is.settings) is.settings += 0x60;
   is.screen = word(SCREEN); is.input = word(INPUT);
-  is.session = word(SESSION); is.status = word(STATUS); is.owner = is.screen ? word(is.screen + 0x1C) : 0;
+  is.session = word(SESSION); is.status = word(STATUS); if (is.status == passed) passed = 99; is.owner = is.screen ? word(is.screen + 0x1C) : 0;
   peek(STREAM, &stream, 1); is.stream = stream;
   if (guarded && !is.stream && (player_gets == ALL || !*guarded)) player_gets = FIRST;
   if (told[0] != is.session || told[1] != is.status || told[2] != is.owner || told[3] != is.stream)
@@ -632,7 +631,7 @@ static void show_picture(u32 n, u32 now)
   if (!i.starts || i.bad) { if (odd++ < 5) { char h[80]; LOGE("[ring] %u bytes that are no H.264: %s", n, hex_text(h, sizeof h, picture, n, 16)); } return; }
   count.pictures++; count.bytes += n; came = now;
   if (n > count.most) count.most = n;
-  if (carplay_plane && is.status == SAID_CAMERA) return;      /* no filters are opened beside the camera: it has the same video surface */
+  if (carplay_plane && is.status <= SAID_CALL) return;      /* no filters are opened beside the camera or a call: the camera has the same video surface */
   if (i.sps) {
     h264_sps s;
     char h[200];
@@ -839,7 +838,7 @@ static DWORD worker(void *unused)
     }
     if (!go || carplay_link != LINK_PHONE) { LOG("[car] %s", !wanted ? "stopped" : !full ? "not in full view any more" : "the iPhone is gone"); state = 0; end_live(LIVE_NO); continue; }
 
-    if (taken && is.status != said) {                  /* the menu shows something else: a call, the camera, a message. It has taken the screen back itself */
+    if (taken ? is.status != said : carplay_plane && carplay_w && is.status <= SAID_CALL) {                  /* the menu shows something else: a call, the camera, a message. It has taken the screen back itself */
       LOG("[car] the menu now says %u, it said %u", is.status, said);
       taken = 0; tries = 0; changed = now;
       if (carplay_plane) { picture_away(); need_key = 1; carplay_live = LIVE_ASKED; }      /* the picture is away before the camera comes, and new filters are made for it afterwards */

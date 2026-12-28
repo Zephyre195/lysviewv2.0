@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "chosen", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "web", "nosite", "replug", "handed", "nolist", "shut", "unread", "odd", "foreign", "numb", "orphaned", "justlate"]
 STORIES += [s + "@3.0" for s in STORIES] + ["soft@3.0", "hurt@3.0", "lag@3.0", "late@3.0", "slow", "slow@3.0", "race", "race@3.0", "race2@3.0", "reverse@3.0", "reverse_call@3.0", "reverse_short@3.0", "reverse_twice@3.0", "reverse_end@3.0", "keeps", "keeps@3.0"]              # the same with the other known unit, and its own: no decoder library
-STORIES += [s + "@hw" for s in ("plane", "small", "menu", "jam", "playerless", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "web", "replug", "handed", "nolist",
+STORIES += [s + "@hw" for s in ("plane", "heldup", "heldagain", "unasked", "small", "menu", "jam", "playerless", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "web", "replug", "handed", "nolist",
                                 "late", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "notjoined", "stops", "falls", "nokey", "opening", "fine", "finefails", "finesilent", "smoothfails", "smoothagain", "bothfail", "smooth", "fineend", "smoothend", "chosen", "taken_", "unseen", "coveredever", "coveredcall", "reverse", "reverse_call", "reverse_short", "reverse_twice", "reverse_end", "reverse_slow", "reverse_thrice", "reverse_given", "reverse_lost", "away", "strange", "wish", "shut", "unread", "odd", "foreign", "numb", "orphaned", "justlate")]      # a 3.0 whose own filters show the picture
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES:
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
@@ -1634,6 +1634,44 @@ def orphaned():
     orphaned_locks.add("mutex DIPOQUEUELOCK"); advance(30000)
     check("one died with the ring's lock: the ring is emptied all the same, and the lock is free again", len(Decoder.given) > 850 and Decoder.given == Car.sent[:len(Decoder.given)] and Car.lost < 3 and not orphaned_locks and not held, (len(Decoder.given), len(Car.sent), Car.lost, orphaned_locks, held))
     place(3); advance(1500); check("and the car gets the screen back", Car.says == [3, Car.OTHER] and Car.get(Car.SCREEN + 0x1C) == 0, Car.says)
+
+
+def heldup():
+    """the menu says that the camera is on, and DiPO.exe comes to that 900 ms later: at every moment around the one when a new iPhone is asked for its screen"""
+    connected(); bad = []
+    for ms in range(0, 1700, 50):
+        press(2, 1); Car.unplug(); advance(1500); Car.connect(); advance(ms); Car.busy = now + 900; Car.menu(0); advance(1100); shown = 0
+        for _ in range(30): advance(100); shown += Plane.place is not None
+        if shown or not Car.camera_known(): bad.append((ms, shown, Car.get(Car.STATUS)))
+        Car.menu(Car.OTHER)
+        if not until(lambda: props["live"] == 2, 9000): bad.append((ms, "CarPlay does not come back", props["live"]))
+    check("the picture is never up beside the camera, and CarPlay comes after it", not bad, bad)
+
+
+def heldagain():
+    """DiPO.exe is slow to come to the camera's word, the app is left meanwhile, and the same happens at the next camera"""
+    connected(); bad = []
+    for pause in (300, 1500, 3000, 6000):
+        for ms in range(0, 1700, 100):
+            for wait in (pause, 0):
+                press(2, 1); Car.unplug(); advance(1500); Car.connect(); advance(ms); Car.busy = now + 900; Car.menu(0)
+                if wait: advance(800); press(2, 0); advance(700); Car.menu(Car.OTHER); advance(wait)
+            advance(1100); shown = 0
+            for _ in range(20): advance(100); shown += Plane.place is not None
+            if shown or not Car.camera_known(): bad.append((pause, ms, shown, Car.get(Car.STATUS)))
+            Car.menu(Car.OTHER); press(2, 0); advance(3500)
+    check("the picture is never up beside the second one", not bad, bad)
+
+
+def unasked():
+    """a call, "CarPlay" from the menu, and another call while the picture that the app did not ask for is coming up or there"""
+    connected(); bad = []
+    for ms in range(200, 2600, 100):
+        press(2, 1); advance(1443); Car.menu(1); advance(13); Car.menu(3); advance(ms); Car.menu(1); advance(300); shown = 0
+        for _ in range(30): advance(100); shown += Plane.place is not None
+        if shown: bad.append((ms, shown))
+        Car.menu(Car.OTHER); press(2, 0); advance(3500)
+    check("the picture is never up during the second call", not bad, bad)
 
 
 def justlate():
