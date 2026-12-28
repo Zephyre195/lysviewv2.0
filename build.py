@@ -5,6 +5,7 @@
   python build.py usb <XX>   the same, then build/usb: the VBF for a USB stick. XX: two capital letters,
                              higher than any that were installed before
   python build.py ihu30 [usb <XX>]     the same for Lysview on an IHU 3.0 (ihu30/), in build/ihu30
+  python build.py ihu30 fake           build/ihu30/fake/pkg, for ihu30/tests/test_unit.py: a stand-in takes the place of ihu30/view/graph30.c
   python build.py carplay [usb <XX>]   the same for Lysview CarPlay (carplay/), in build/carplay
 
 Needs `pip install ziglang pillow certifi`."""
@@ -29,7 +30,8 @@ WHICH = sys.argv[1] if sys.argv[1:2] in (["carplay"], ["ihu30"]) else ""      # 
 ONLY = WHICH == "carplay"                                 # Lysview CarPlay: the window and CarPlay of view/, nothing else
 IHU30 = WHICH == "ihu30"                                  # Lysview for an IHU 3.0: a program of its own, for another processor
 APP = os.path.join(HERE, WHICH) if WHICH else HERE
-OUT = os.path.join(HERE, "build", WHICH) if WHICH else os.path.join(HERE, "build")
+FAKE = sys.argv[1:] == ["ihu30", "fake"]
+OUT = os.path.join(HERE, "build", *[WHICH] * bool(WHICH), *["fake"] * FAKE)
 PKG = os.path.join(OUT, "pkg")
 CONF = manifest.read_conf(os.path.join(APP, "app.conf"))
 
@@ -62,26 +64,16 @@ def program():
         shutil.rmtree(objdir, ignore_errors=True); os.makedirs(objdir)
         flags += ["-DCARPLAY_ONLY", "-I" + view]
         parts = lambda *names: [os.path.join(view, n) for n in names]
-        objects = compile_all(tc.cc, flags, parts("carplay.c", "h264.c", "screen.c", "start.c", "util.c", "video.c") + [os.path.join(APP, "none.c")], objdir) \
-            + compile_all(tc.cc, flags + ["-mfpu=neon"], parts("convert.c"), objdir) + compile_all(tc.cxx, flags + tc.cxxflags, parts("main.cpp", "shell.cpp"), objdir)
+        objects = compile_all(tc.cc, flags, parts("carplay.c", "h264.c", "screen.c", "start.c", "util.c", "video.c") + [os.path.join(APP, "none.c")], objdir) + compile_all(tc.cxx, flags + tc.cxxflags, parts("main.cpp", "shell.cpp"), objdir)
         return [tc.link(CONF["ViewProcess"], objects, ["coredll", "qt"])]
-    # FFmpeg's H.264 decoder for CarPlay's map behind the wheel, unchanged, and what stands in for the rest of FFmpeg. Its files are those Auto.exe uses too
-    soft, ff = os.path.join(HERE, "h264"), os.path.join(HERE, "auto", "third_party", "ffmpeg")
-    decoder = [f for f in sorted(glob.glob(ff + "/lib*/*.c") + glob.glob(ff + "/lib*/arm/*.[cS]")) if not f.endswith(("_template.c", "/neon.S", "/asm.S"))] + [os.path.join(soft, "decoder.c"), os.path.join(soft, "back.S")]
-    objdir = os.path.join(OUT, "h264")
-    shutil.rmtree(objdir, ignore_errors=True); os.makedirs(objdir)
-    decoder = compile_all(tc.cc, ["-I" + soft, "-I" + os.path.join(soft, "libc"), "-I" + ff] + [f for f in flags if not f.startswith("-W")]
-                          + "-w -std=c11 -fno-math-errno -ffunction-sections -fdata-sections -DHAVE_AV_CONFIG_H -mfpu=neon".split(), decoder, objdir)
     for exe, folder, libs, more in ((CONF["ViewProcess"], view, "qt", [os.path.join(web, "firewall.c"), os.path.join(web, "certificates.c")]), ("Web.exe", web, "webqt", [os.path.join(view, "util.c")])):
         tc.cxx_imports(libs, os.path.join(folder, "qt.imports"))
         objdir = os.path.join(OUT, os.path.basename(folder))
         shutil.rmtree(objdir, ignore_errors=True)
         os.makedirs(objdir)
-        neon = glob.glob(folder + "/convert.c")
-        c = compile_all(tc.cc, flags, sorted(set(glob.glob(folder + "/*.c")) - set(neon)) + more, objdir)
-        if neon: c += compile_all(tc.cc, flags + ["-mfpu=neon"], neon, objdir)
+        c = compile_all(tc.cc, flags, sorted(glob.glob(folder + "/*.c")) + more, objdir)
         cxx = compile_all(tc.cxx, flags + tc.cxxflags, sorted(glob.glob(folder + "/*.cpp")), objdir)
-        exes.append(tc.link(exe, c + cxx + (decoder if folder == view else []), ["coredll", libs]))
+        exes.append(tc.link(exe, c + cxx, ["coredll", libs]))
     return exes + [auto_program()]
 
 
@@ -96,28 +88,32 @@ FF_ARM30 = "h264chroma_init_arm.c h264pred_init_arm.c h264qpel_init_arm.c videod
            "h264pred_neon.S h264qpel_neon.S hpeldsp_neon.S neon.S videodsp_armv5te.S".split()
 
 
+# FFmpeg's H.264 decoder for the IHU 3.0; ihu30/tests uses these too
+FF, PORT30 = os.path.join(HERE, "auto", "third_party", "ffmpeg"), os.path.join(HERE, "ihu30", "h264")
+SOURCES30 = [os.path.join(FF, "libavcodec", n + ".c") for n in FF_C] + [os.path.join(FF, "libavutil", n) for n in ("log2_tab.c", "reverse.c")] + \
+            [os.path.join(FF, "libavcodec", "arm", n) for n in FF_ARM30] + [os.path.join(PORT30, n) for n in ("deblock.c", "h264.c", "arm.S", "cabac_arm.S", "mem.S")]
+FLAGS30 = "-w -ffunction-sections -fdata-sections -DHAVE_AV_CONFIG_H -mfpu=neon".split() + \
+          ["-I" + os.path.join(PORT30, "libc"), "-I" + os.path.join(HERE, "ihu", "libc"), "-I" + PORT30, "-I" + FF, "-include", os.path.join(PORT30, "libc", "port.h")]
+
+
 def program30():
     """Lysview.exe and Web.exe for an IHU 3.0. Its Cortex-A9 cannot divide and has no VFPv4: what is made for a 3.2 restarts it"""
     tc = toolchain.Ihu(SDK, OUT, "cortex_a9", "vfpv3-d16")
-    view, web, port, ff, libc = (os.path.join(HERE, *p) for p in (("ihu30", "view"), ("ihu30", "web"), ("ihu30", "h264"), ("auto", "third_party", "ffmpeg"), ("ihu", "libc")))
-    lib = os.path.join(ff, "libavcodec")
+    view, web = os.path.join(HERE, "ihu30", "view"), os.path.join(HERE, "ihu30", "web")
     tc.imports("coredll", [os.path.join(SDK, "spec", "coredll.spec"), os.path.join(view, "coredll_more.spec")])
     base = tc.cflags + ["-ffile-prefix-map=%s=." % HERE]
-    flags = base + ["-Wall", "-Wextra", "-Wframe-larger-than=3900", "-I" + libc, "-I" + os.path.join(HERE, "web"), '-DAPP_VERSION="%s"' % CONF["VersionName"]]
-    decoder = [os.path.join(lib, n + ".c") for n in FF_C] + [os.path.join(ff, "libavutil", n) for n in ("log2_tab.c", "reverse.c")] + \
-              [os.path.join(lib, "arm", n) for n in FF_ARM30] + [os.path.join(port, n) for n in ("deblock.c", "h264.c", "arm.S", "cabac_arm.S", "mem.S")]
+    flags = base + ["-Wall", "-Wextra", "-Wframe-larger-than=3900", "-I" + os.path.join(HERE, "ihu", "libc"), "-I" + os.path.join(HERE, "web"), '-DAPP_VERSION="%s"' % CONF["VersionName"]]
     def objects(name, cc, flags, files):
         folder = os.path.join(OUT, name)
         shutil.rmtree(folder, ignore_errors=True); os.makedirs(folder)
         return compile_all(cc, flags, files, folder)
-    decoder = objects("ff", tc.cc, base + "-w -ffunction-sections -fdata-sections -DHAVE_AV_CONFIG_H -mfpu=neon".split() + ["-I" + os.path.join(port, "libc"), "-I" + libc, "-I" + port, "-I" + ff,
-                      "-include", os.path.join(port, "libc", "port.h")], decoder)
+    decoder = objects("ff", tc.cc, base + FLAGS30, SOURCES30)
     exes = []
     for exe, folder, libs, more, rest in ((CONF["ViewProcess"], view, "qt", [], decoder), ("Web.exe", web, "webqt", [os.path.join(view, "util.c"), os.path.join(view, "rt_div.c")], [])):
         tc.cxx_imports(libs, os.path.join(folder, "qt.imports"))
         name = os.path.basename(folder)
-        c = objects(name, tc.cc, flags, sorted(glob.glob(folder + "/*.c")) + more)
-        exes.append(tc.link(exe, c + objects(name + "-cpp", tc.cxx, flags + tc.cxxflags, sorted(glob.glob(folder + "/*.cpp"))) + rest, ["coredll", libs]))
+        c = [os.path.join(HERE, "ihu30", "tests", "fake_graph30.c") if FAKE and f.endswith("graph30.c") else f for f in sorted(glob.glob(folder + "/*.c"))]
+        exes.append(tc.link(exe, objects(name, tc.cc, flags, c + more) + objects(name + "-cpp", tc.cxx, flags + tc.cxxflags, sorted(glob.glob(folder + "/*.cpp"))) + rest, ["coredll", libs]))
     return exes
 
 
@@ -172,7 +168,6 @@ def package():
         shutil.copy(exe, PKG)
     if not WHICH:
         shutil.copytree(os.path.join(HERE, "auto", "assets"), os.path.join(PKG, "auto"))
-        shutil.copy(os.path.join(HERE, "view", "gauge.png"), PKG)      # the letters of view/gauge.c
     if not ONLY:
         shutil.copy(certifi.where(), os.path.join(PKG, "ca.pem"))      # Mozilla's list of who may vouch for a web site
     os.makedirs(os.path.join(PKG, "licenses"))
@@ -198,7 +193,7 @@ def usb(letters):
 
 if __name__ == "__main__":
     args = sys.argv[2:] if WHICH else sys.argv[1:]
-    if args and not (len(args) == 2 and args[0] == "usb" and re.fullmatch("[A-Z]{2}", args[1])):
+    if args and not FAKE and not (len(args) == 2 and args[0] == "usb" and re.fullmatch("[A-Z]{2}", args[1])):
         sys.exit(__doc__)
     package()
-    if args: usb(args[1])
+    if args and not FAKE: usb(args[1])

@@ -27,10 +27,10 @@ Lysview for the 3.0 keeps the logs of its last runs on the head unit. It copies 
 
 ## Good to know
 
-* It has the same app number as the Lysview in kaamo5's own repository. A car has one of the two, and Homebrew may offer one as an update of the other.
+* It is the same app as in kaamo5's own repository, which this one takes the place of. In Homebrew, remove that repository and add `Zephyre195/lysviewv2.0`.
 * `python build.py ihu30` in the folder above makes the package, `python build.py ihu30 usb AA` a file for a USB stick too.
 * The package in [../packages](../packages) is the one that kaamo5 published. The code here is the code of that package, and builds the same programs.
-* The emulator tests are in [kaamo5's repository](https://github.com/kaamo5/lysviewv2.0/tree/main/tests).
+* `python ihu30/tests/test_unit.py` and the others in [tests](tests) run it on a PC, with stand-ins for the head unit, also by kaamo5. Each says at its top what it needs.
 * `view/`, `web/` and `h264/` are for the 3.0 only. FFmpeg, the build tools and `stb` are shared with the other apps.
 
 Licence and credits: [NOTICE.txt](NOTICE.txt).

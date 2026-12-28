@@ -12,6 +12,7 @@ Whose work is in it: [THIRD-PARTY.md](THIRD-PARTY.md), which also names parts th
   calls on to Lysview, and the car's answers come back the same way.
 * `src/video.c` puts its pictures into the shared memory.
 * `ihu/h264` is `port/h264` here.
+* **No map behind the wheel**: `src/settings.c` leaves it off. Android Auto+ has it.
 * **By cable only.** For Wi-Fi the original registers the phone's address with the unit, which this program cannot do.
 
 Everything else in `core/`, `src/` and `third_party/` is as it was.

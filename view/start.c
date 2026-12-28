@@ -85,15 +85,11 @@ static DWORD picture_thread(void *unused)
 }
 void picture_run(void) { thread_start("picture", picture_thread, 0, 0, 251); }
 
-static LONG on_crash(void **info) { (void)info; display_crashed(); return 0; }      /* the driver display is the car's again. EXCEPTION_CONTINUE_SEARCH */
-
 void first_start(void)
 {
   HANDLE core = LoadLibraryW(L"coredll.dll");
   void *(*fast)(void *, const void *, size_t) = core ? GetProcAddressW(core, L"memcpy") : 0;
-  void *(*handler)(DWORD, void *) = core ? GetProcAddressW(core, L"AddVectoredExceptionHandler") : 0;
   if (fast) copy_fast = fast;
-  if (handler) handler(1, on_crash);
 }
 
 /* ---- small things ---- */

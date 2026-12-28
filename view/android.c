@@ -204,7 +204,6 @@ void android_look(link_state *s)                       /* how it stands; all 0 w
   }
   *s = good;
 }
-int android_map(void) { return process && !leaving && b->state.map && b->state.projecting; }      /* it has the driver display */
 
 /* ---- the picture ---- */
 unsigned android_pictures(void) { return b && process && !leaving ? LOAD(b->pictures) : 0; }
