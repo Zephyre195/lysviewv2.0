@@ -56,9 +56,12 @@ Install only one of them: they use the same parts of the car's CarPlay.
 * **If Lysview was installed from a USB stick**, Homebrew leaves it alone. Remove it from the car first, then install it in Homebrew.
 * The app **QwenPlay** from another repository has the same app number as Lysview. A car can have only one of the two, and Homebrew may offer one as an update of the other: do not take it.
 
-The rest of this page builds a file for a USB stick instead, for a car without Homebrew.
+The rest of this page is for a USB stick instead, for a car without Homebrew.
 
-## 1. Build the file for the USB stick
+## 1. Get the file for the USB stick
+
+**Ready-made files are in [Releases](https://github.com/Zephyre195/lysviewv2.0/releases)**: take the `.vbf` of the app for your head unit and go on with step 2. They have the version
+letters `AA`. If the car says that *a newer version is installed*, build the file yourself, with higher letters:
 
 Download this repository (**Code**, **Download ZIP**, then unpack it) or clone it. In its folder:
 
