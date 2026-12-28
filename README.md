@@ -6,7 +6,15 @@
 A dashboard for Volvo SPA Sensus head units that opens **CarPlay** and **Android Auto in full view**: 748 × 856 pixels
 instead of the car's own 748 × 480, with nothing but the head unit itself. No adapter, no second computer.
 
-It has:
+There are three apps here. **Install one**, the one for your head unit:
+
+| App | Head unit | |
+|---|---|---|
+| **Lysview** | IHU 3.2 | CarPlay, Android Auto and the dashboard, as on this page |
+| **[Lysview for IHU 3.0](ihu30/README.md)** (beta) | IHU 3.0 | CarPlay and a simple home screen, by kaamo5 |
+| **[Lysview CarPlay](carplay/README.md)** | IHU 3.2 | CarPlay in full view, and nothing else |
+
+Lysview has:
 
 * **CarPlay**, with up to 60 pictures a second
 * **Android Auto** by cable, from aaayd's Android Auto+
@@ -34,7 +42,7 @@ This is a personal project, updated for what its author wants to use. There is n
 
 * A Volvo with an **IHU 3.2** head unit, with CarPlay already enabled for an iPhone, or an Android phone with Android Auto. With any other CarPlay program than the one it was made
   for, Lysview changes nothing and says so.
-  **The IHU 3.0 is not supported yet**: there Lysview leaves CarPlay, Android Auto and the driver display alone. For Android Auto on a 3.0, use aaayd's
+  **For an IHU 3.0**, use [Lysview for IHU 3.0](ihu30/README.md). For Android Auto on a 3.0, use aaayd's
   [Android Auto+](https://github.com/aaayd/SPAppstore-Repo).
 * A USB stick formatted as **FAT32**.
 * A computer with Python 3.9 or newer and an internet connection.
@@ -44,15 +52,9 @@ This is a personal project, updated for what its author wants to use. There is n
 The easy way, if the car has [Homebrew](https://github.com/aaayd/SPAppstore), aaayd's app store for these head units:
 
 1. In Homebrew, open **Repositories**, tap **Add repository** and type `Zephyre195/lysviewv2.0`.
-2. Open **Apps**, choose one of these and tap **Install**. New versions show up there as an update.
+2. Open **Apps**, choose the one for your head unit and tap **Install**. Homebrew greys out those for another. New versions show up there as an update.
 
-| App | |
-|---|---|
-| **Lysview** | all of the above |
-| **[Lysview CarPlay](carplay/README.md)** | CarPlay in full view, and nothing else |
-
-Install one of the two, not both: they use the same parts of the car's CarPlay.
-
+Install only one of them: they use the same parts of the car's CarPlay.
 
 * **If Lysview was installed from a USB stick**, Homebrew leaves it alone. Remove it from the car first, then install it in Homebrew.
 * The app **QwenPlay** from another repository has the same app number as Lysview. A car can have only one of the two, and Homebrew may offer one as an update of the other: do not take it.
@@ -71,7 +73,8 @@ pip install ziglang pillow certifi
 python build.py usb AA
 ```
 
-This makes one file, `build/usb/Lysview_v2.0.2.vbf`.
+This makes one file, `build/usb/Lysview_v2.0.2.vbf`. For the other two apps it is `python build.py ihu30 usb AA` or `python build.py carplay usb AA`, and the file is in `build/ihu30/usb` or
+`build/carplay/usb`.
 
 `AA` are the version letters: two capital letters. The car skips a file whose letters it already has, so **use higher ones for
 every new file** (`AB`, `AC`, ... `BA`). Other community apps installed from USB can use the same part number (31667039), so also
@@ -171,6 +174,7 @@ CarPlay. So is Android Auto ([auto/](auto/README.md)).
 
 * The app is under the [GPL 2.0](LICENSE). See [NOTICE.txt](NOTICE.txt).
 * The iPhone's map is decoded with FFmpeg's H.264 decoder (LGPL 2.1 or later), the same files as below, with what is in `h264/`.
+* Lysview for the IHU 3.0, in `ihu30/`, is under the GPL 2.0 too, and its layer for FFmpeg's decoder, `ihu30/h264/`, under the LGPL 2.1 or later. See [ihu30/NOTICE.txt](ihu30/NOTICE.txt).
 * Android Auto, everything in `auto/`, is a program of its own under the [GPL 3.0](auto/LICENSE). It includes [BearSSL](auto/third_party/bearssl/LICENSE.txt) (MIT) and FFmpeg's
   H.264 decoder ([LGPL 2.1 or later](auto/third_party/ffmpeg/COPYING.LGPLv2.1)): see [auto/THIRD-PARTY.md](auto/THIRD-PARTY.md).
 * The build tools in `ihu/` are by aaayd, from [SPAppstore](https://github.com/aaayd/SPAppstore), under the
@@ -186,6 +190,8 @@ CarPlay. So is Android Auto ([auto/](auto/README.md)).
 * **aaayd** ([SPAppstore](https://github.com/aaayd/SPAppstore), SensusAuto and SensusMirror), and everybody who worked on
   **[Android Auto+](https://github.com/aaayd/SPAppstore-Repo)**, among them **Joker** and **AYastrebov**, who brought its map behind the wheel
 * **nis057489** ([CarPlay Core](https://github.com/nis057489/Sensus-CarPlay-Core)): 60 pictures a second, drawn as they arrive
+* **kaamo5** ([lysviewv2.0](https://github.com/kaamo5/lysviewv2.0)): Lysview for the IHU 3.0. In it, **mazzarin** showed CarPlay on that unit's hardware decoder, and **Salru13** and **KxP**
+  wrote the code that drives it
 * **mrmees** ([OpenAuto Prodigy](https://github.com/mrmees/openauto-prodigy) and [open-android-auto](https://github.com/mrmees/open-android-auto)) and **opencardev**
   ([aasdk](https://github.com/opencardev/aasdk)), on whose work Android Auto+ is built
 * **carl0sra1n** ([CivicAltScreen](https://github.com/carl0sra1n/CivicAltScreen)), **mossyhub** ([openautolink](https://github.com/mossyhub/openautolink)) and **luka-dev**

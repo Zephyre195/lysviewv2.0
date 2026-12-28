@@ -18,6 +18,21 @@
       "icon": "images/0x000000B9.png"
     },
     {
+      "id": "0x4F4900B9",
+      "name": "Lysview for IHU 3.0",
+      "version": "0.2.0-beta",
+      "versionCode": 2,
+      "summary": "For the IHU 3.0 only: CarPlay in full view on the car's own decoder, with a home screen and a browser. Beta, hardly tried in a car: try it parked. At your own risk.",
+      "author": "kaamo5, Zephyre195",
+      "url": "packages/0x4F4900B9-0.2.0-beta.zip",
+      "size": 641401,
+      "sha256": "34918720ebccb0a2b60c7e7a76afee2f84f6520f577aebc8611a35d2ebd3cf47",
+      "ihu": [
+        "3.0"
+      ],
+      "icon": "images/0x4F4900B9.png"
+    },
+    {
       "id": "0x000000CE",
       "name": "Lysview CarPlay",
       "version": "1.0.0",

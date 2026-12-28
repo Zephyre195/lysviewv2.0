@@ -1,0 +1,32 @@
+Lysview | Personal, noncommercial project
+Experimental. Not affiliated with Volvo or Apple.
+
+Copyright (C) 2026 Zephyre195
+Copyright (C) 2026 kaamo5 (https://github.com/kaamo5/lysviewv2.0): everything that makes it run on an IHU 3.0
+Copyright (C) 2026 aaayd (https://github.com/aaayd): the window, log, H.264, video decoder and drawing code come from
+SensusAuto 0.1.0-beta and SensusMirror 0.2.2-beta (https://github.com/aaayd/SPAppstore-Repo, branch beta).
+
+This program is free software: GNU General Public License version 2, see GPL-2.0.txt. It comes without any warranty.
+Its source code goes with every copy, or is offered where the copy came from.
+
+The small runtime and CE build tools are by X119 and OpenIHU contributors: see openihu.txt (MIT).
+Credit to sls13n for Sensus Qt interface research (MIT).
+OpenIHU also showed that CarPlay can fill a Sensus screen, and what size in millimetres it needs.
+
+On an IHU 3.0 the video is decoded by FFmpeg 7.1.6 (https://ffmpeg.org): GNU Lesser General Public License 2.1 or later, see ffmpeg.txt.
+Its files are unmodified. What stands between them and Lysview (ihu30/h264) is under the same licence, and partly made from FFmpeg's own files:
+each file says from which.
+
+On an IHU 3.0 the car's own decoder and its video plane are used by ihu30/view/graph30.c, graph30.h:
+by Salru13 and KxP for Android Auto+ (https://github.com/aaayd/SensusAndroidAutoPlus, GNU General Public License version 3), changed for CarPlay
+by mazzarin, who found how CarPlay's pictures get onto that decoder, showed it in a car and allowed Lysview to use it:
+https://github.com/nis057489/Sensus-CarPlay-Core/pull/1, whose notice says that aaayd has permitted their use there under version 2.
+That a stream 748 wide needs a decoder that is told 960 was found by sls13n (OpenIHU, MIT).
+How the unit's own CarPlay page is kept away after the reversing camera or a call (ihu30/view/carplay.c, lent_look and unheard) is by nis057489, from
+Sensus-CarPlay-Core (https://github.com/nis057489/Sensus-CarPlay-Core, GNU General Public License version 2), changed for the IHU 3.0.
+
+No vehicle software, CarPlay implementation or Qt libraries are included.
+
+ca.pem is Mozilla's list of certificate authorities, as the Python package certifi has it: Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/.
+How a site is registered with the unit was found by aaayd for SPAppstore.
+JPEG pictures are decoded by stb_image by Sean Barrett and others (public domain, https://github.com/nothings/stb).

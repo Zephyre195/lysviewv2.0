@@ -4,6 +4,7 @@
   python build.py            build/pkg: the app folder as it sits on the unit
   python build.py usb <XX>   the same, then build/usb: the VBF for a USB stick. XX: two capital letters,
                              higher than any that were installed before
+  python build.py ihu30 [usb <XX>]     the same for Lysview on an IHU 3.0 (ihu30/), in build/ihu30
   python build.py carplay [usb <XX>]   the same for Lysview CarPlay (carplay/), in build/carplay
 
 Needs `pip install ziglang pillow certifi`."""
@@ -24,9 +25,11 @@ import manifest  # noqa: E402
 import toolchain  # noqa: E402
 
 SDK = os.path.join(HERE, "ihu", "openihu")
-ONLY = sys.argv[1:2] == ["carplay"]                       # Lysview CarPlay: the window and CarPlay of view/, nothing else
-APP = os.path.join(HERE, "carplay") if ONLY else HERE
-OUT = os.path.join(HERE, "build", "carplay") if ONLY else os.path.join(HERE, "build")
+WHICH = sys.argv[1] if sys.argv[1:2] in (["carplay"], ["ihu30"]) else ""      # "": Lysview for an IHU 3.2
+ONLY = WHICH == "carplay"                                 # Lysview CarPlay: the window and CarPlay of view/, nothing else
+IHU30 = WHICH == "ihu30"                                  # Lysview for an IHU 3.0: a program of its own, for another processor
+APP = os.path.join(HERE, WHICH) if WHICH else HERE
+OUT = os.path.join(HERE, "build", WHICH) if WHICH else os.path.join(HERE, "build")
 PKG = os.path.join(OUT, "pkg")
 CONF = manifest.read_conf(os.path.join(APP, "app.conf"))
 
@@ -89,6 +92,33 @@ FF_C = "cabac golomb h2645_parse h2645_vui h2645data h264_cabac h264_cavlc h264_
        "h264chroma h264data h264dec h264dsp h264idct h264pred h264qpel mathtables refstruct startcode vlc videodsp".split()
 FF_ARM = "h264chroma_init_arm.c h264cmc_neon.S h264dsp_init_arm.c h264dsp_neon.S h264idct_neon.S h264pred_init_arm.c h264pred_neon.S h264qpel_init_arm.c " \
          "h264qpel_neon.S hpeldsp_neon.S videodsp_armv5te.S videodsp_init_arm.c videodsp_init_armv5te.c".split()
+FF_ARM30 = "h264chroma_init_arm.c h264pred_init_arm.c h264qpel_init_arm.c videodsp_init_arm.c videodsp_init_armv5te.c h264cmc_neon.S h264dsp_neon.S h264idct_neon.S " \
+           "h264pred_neon.S h264qpel_neon.S hpeldsp_neon.S neon.S videodsp_armv5te.S".split()
+
+
+def program30():
+    """Lysview.exe and Web.exe for an IHU 3.0. Its Cortex-A9 cannot divide and has no VFPv4: what is made for a 3.2 restarts it"""
+    tc = toolchain.Ihu(SDK, OUT, "cortex_a9", "vfpv3-d16")
+    view, web, port, ff, libc = (os.path.join(HERE, *p) for p in (("ihu30", "view"), ("ihu30", "web"), ("ihu30", "h264"), ("auto", "third_party", "ffmpeg"), ("ihu", "libc")))
+    lib = os.path.join(ff, "libavcodec")
+    tc.imports("coredll", [os.path.join(SDK, "spec", "coredll.spec"), os.path.join(view, "coredll_more.spec")])
+    base = tc.cflags + ["-ffile-prefix-map=%s=." % HERE]
+    flags = base + ["-Wall", "-Wextra", "-Wframe-larger-than=3900", "-I" + libc, "-I" + os.path.join(HERE, "web"), '-DAPP_VERSION="%s"' % CONF["VersionName"]]
+    decoder = [os.path.join(lib, n + ".c") for n in FF_C] + [os.path.join(ff, "libavutil", n) for n in ("log2_tab.c", "reverse.c")] + \
+              [os.path.join(lib, "arm", n) for n in FF_ARM30] + [os.path.join(port, n) for n in ("deblock.c", "h264.c", "arm.S", "cabac_arm.S", "mem.S")]
+    def objects(name, cc, flags, files):
+        folder = os.path.join(OUT, name)
+        shutil.rmtree(folder, ignore_errors=True); os.makedirs(folder)
+        return compile_all(cc, flags, files, folder)
+    decoder = objects("ff", tc.cc, base + "-w -ffunction-sections -fdata-sections -DHAVE_AV_CONFIG_H -mfpu=neon".split() + ["-I" + os.path.join(port, "libc"), "-I" + libc, "-I" + port, "-I" + ff,
+                      "-include", os.path.join(port, "libc", "port.h")], decoder)
+    exes = []
+    for exe, folder, libs, more, rest in ((CONF["ViewProcess"], view, "qt", [], decoder), ("Web.exe", web, "webqt", [os.path.join(view, "util.c"), os.path.join(view, "rt_div.c")], [])):
+        tc.cxx_imports(libs, os.path.join(folder, "qt.imports"))
+        name = os.path.basename(folder)
+        c = objects(name, tc.cc, flags, sorted(glob.glob(folder + "/*.c")) + more)
+        exes.append(tc.link(exe, c + objects(name + "-cpp", tc.cxx, flags + tc.cxxflags, sorted(glob.glob(folder + "/*.cpp"))) + rest, ["coredll", libs]))
+    return exes
 
 
 def auto_program():
@@ -123,34 +153,37 @@ def icon(side, share):
     """the app: art/icon.png, which is art/icon.svg as a browser draws it. share: how much of the canvas it takes"""
     inner = round(side * share)
     canvas = Image.new("RGBA", (side, side))
-    canvas.paste(Image.open(os.path.join(APP, "art", "icon.png")).convert("RGBA").resize((inner, inner), Image.LANCZOS), ((side - inner) // 2,) * 2)
+    canvas.paste(Image.open(os.path.join(HERE if IHU30 else APP, "art", "icon.png")).convert("RGBA").resize((inner, inner), Image.LANCZOS), ((side - inner) // 2,) * 2)
     return canvas
 
 
 def package():
-    exes = program()
+    exes = program30() if IHU30 else program()
     shutil.rmtree(PKG, ignore_errors=True)
     shutil.copytree(os.path.join(APP, "qml"), os.path.join(PKG, "qml"))
     for name, side, share in (("app_pane", 84, 0.68), ("icon", 84, 0.68), ("mini", 80, 0.8), ("tile_icon", 176, 0.8)):
         icon(side, share).save(os.path.join(PKG, name + ".png"))
-    for path in [] if ONLY else glob.glob(os.path.join(HERE, "art", "icons", "*.png")):      # white, and dark for the day
+    if IHU30: shutil.copytree(os.path.join(APP, "art", "icons"), os.path.join(PKG, "qml"), dirs_exist_ok=True)
+    for path in [] if WHICH else glob.glob(os.path.join(HERE, "art", "icons", "*.png")):      # white, and dark for the day
         line, name = Image.open(path).convert("RGBA"), os.path.basename(path)[:-4]
         line.save(os.path.join(PKG, "qml", name + ".png"))
         day = Image.new("RGBA", line.size, "#14161a"); day.putalpha(line.getchannel("A")); day.save(os.path.join(PKG, "qml", name + "-day.png"))
     for exe in exes:
         shutil.copy(exe, PKG)
-    if not ONLY:
+    if not WHICH:
         shutil.copytree(os.path.join(HERE, "auto", "assets"), os.path.join(PKG, "auto"))
         shutil.copy(os.path.join(HERE, "view", "gauge.png"), PKG)      # the letters of view/gauge.c
+    if not ONLY:
         shutil.copy(certifi.where(), os.path.join(PKG, "ca.pem"))      # Mozilla's list of who may vouch for a web site
     os.makedirs(os.path.join(PKG, "licenses"))
     shutil.copy(os.path.join(HERE, "LICENSE"), os.path.join(PKG, "licenses", "GPL-2.0.txt"))
     shutil.copy(os.path.join(HERE, "ihu", "openihu", "LICENSE"), os.path.join(PKG, "licenses", "openihu.txt"))
     shutil.copy(os.path.join(APP, "NOTICE.txt"), os.path.join(PKG, "licenses"))
-    if not ONLY:
+    if IHU30: shutil.copy(os.path.join(HERE, "auto", "third_party", "ffmpeg", "COPYING.LGPLv2.1"), os.path.join(PKG, "licenses", "ffmpeg.txt"))
+    if not WHICH:
         shutil.copy(os.path.join(HERE, "auto", "LICENSE"), os.path.join(PKG, "licenses", "GPL-3.0 (Auto.exe).txt"))
         shutil.copy(os.path.join(HERE, "auto", "THIRD-PARTY.md"), os.path.join(PKG, "licenses", "Auto.exe third party.md"))
-    for part, name in () if ONLY else (("bearssl", "LICENSE.txt"), ("ffmpeg", "COPYING.LGPLv2.1"), ("ffmpeg", "CREDITS")):
+    for part, name in () if WHICH else (("bearssl", "LICENSE.txt"), ("ffmpeg", "COPYING.LGPLv2.1"), ("ffmpeg", "CREDITS")):
         shutil.copy(os.path.join(HERE, "auto", "third_party", part, name), os.path.join(PKG, "licenses", part + "-" + name))
     manifest.write_manifest(CONF, os.path.join(PKG, "ManifestFile.ini"))
     print("package folder %s (%d kB)" % (PKG, sum(os.path.getsize(f) for f in glob.glob(PKG + "/**/*.*", recursive=True)) // 1024))
@@ -164,7 +197,7 @@ def usb(letters):
 
 
 if __name__ == "__main__":
-    args = sys.argv[2:] if ONLY else sys.argv[1:]
+    args = sys.argv[2:] if WHICH else sys.argv[1:]
     if args and not (len(args) == 2 and args[0] == "usb" and re.fullmatch("[A-Z]{2}", args[1])):
         sys.exit(__doc__)
     package()

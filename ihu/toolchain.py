@@ -68,17 +68,17 @@ THUNK = """  .section .text$thk_{n},"xr",one_only,"{sym}"
 
 
 class Ihu:
-    def __init__(self, sdk, out):
+    def __init__(self, sdk, out, cpu="cortex_a15", fpu="vfpv4-d16"):
         self.sdk, self.out = sdk, out
         self.inc = os.path.join(out, "inc")
         self.lib = os.path.join(out, "lib")
         os.makedirs(self.inc, exist_ok=True)
         os.makedirs(self.lib, exist_ok=True)
-        target = ["-target", "thumb-windows-msvc", "-mcpu=cortex_a15", "-nostdlib"]
+        target = ["-target", "thumb-windows-msvc", "-mcpu=" + cpu, "-nostdlib"]
         self.cc = zig("cc") + target
         self.cxx = zig("c++") + target
         # zig's driver does not know -mno-movt, so it goes to clang directly
-        self.cflags = ["-mthumb", "-mfpu=vfpv4-d16", "-mno-unaligned-access", "-fno-vectorize", "-fno-slp-vectorize",
+        self.cflags = ["-mthumb", "-mfpu=" + fpu, "-mno-unaligned-access", "-fno-vectorize", "-fno-slp-vectorize",
                        "-Xclang", "-target-feature", "-Xclang", "+no-movt", "-O2", "-ffreestanding", "-fno-builtin",
                        "-fno-stack-protector", "-mno-stack-arg-probe", "-fshort-wchar", "-Wno-unused-function", "-Wno-macro-redefined",
                        "-I", self.inc, "-I", os.path.join(sdk, "include")]
