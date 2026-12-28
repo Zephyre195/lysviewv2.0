@@ -1,5 +1,10 @@
 # Lysview for the IHU 3.0
 
+<p align="center">
+  <a href="https://paypal.me/Zephyre195"><img src="../art/donate.svg" width="720" alt="Enjoying Lysview? Help keep it on the road. Donate with PayPal"></a><br>
+  <sub>Lysview is free. A donation by PayPal is optional and does not buy features, support or early access.</sub>
+</p>
+
 CarPlay in full view on the older head unit, the **IHU 3.0**: 748 × 856 pixels instead of the car's own 748 × 480. Beside it a home screen with a
 car, News, Wikipedia, a Browser and Lights off. By **[kaamo5](https://github.com/kaamo5/lysviewv2.0)**, who adapted Lysview to this unit.
 
@@ -34,5 +39,3 @@ Lysview for the 3.0 keeps the logs of its last runs on the head unit. It copies 
 * `view/`, `web/` and `h264/` are for the 3.0 only. FFmpeg, the build tools and `stb` are shared with the other apps.
 
 Licence and credits: [NOTICE.txt](NOTICE.txt).
-
-Lysview is free. Optional donations: [PayPal](https://paypal.me/Zephyre195). They do not buy features or support.

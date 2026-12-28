@@ -1,5 +1,10 @@
 # Lysview
 
+<p align="center">
+  <a href="https://paypal.me/Zephyre195"><img src="art/donate.svg" width="720" alt="Enjoying Lysview? Help keep it on the road. Donate with PayPal"></a><br>
+  <sub>Lysview is free. A donation by PayPal is optional and does not buy features, support or early access.</sub>
+</p>
+
 A dashboard for Volvo SPA Sensus head units that opens **CarPlay** and **Android Auto in full view**: 748 × 856 pixels
 instead of the car's own 748 × 480, with nothing but the head unit itself. No adapter, no second computer.
 
@@ -149,10 +154,6 @@ picture size into that program's memory, tells it that CarPlay is on the screen,
 player, and shows it through a decoder of its own. Before it writes anything, it compares the running program with the one it was
 made for by a checksum. All of it is in memory, and a restart of the head unit removes it. The browser ([web/main.cpp](web/main.cpp)) is a program of its own, so a page that ends it does not end
 CarPlay. So is Android Auto ([auto/](auto/README.md)).
-
-## Support Lysview
-
-Lysview is free. If you would like to support the work on it, you can **[donate with PayPal](https://paypal.me/Zephyre195)**. Donations are optional and do not buy features, support or early access.
 
 ## Licence
 

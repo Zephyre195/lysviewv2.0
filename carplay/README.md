@@ -1,5 +1,10 @@
 # Lysview CarPlay
 
+<p align="center">
+  <a href="https://paypal.me/Zephyre195"><img src="../art/donate.svg" width="720" alt="Enjoying Lysview? Help keep it on the road. Donate with PayPal"></a><br>
+  <sub>Lysview is free. A donation by PayPal is optional and does not buy features, support or early access.</sub>
+</p>
+
 CarPlay in full view, and nothing else: 748 × 856 pixels instead of the car's own 748 × 480, with up to 60 pictures a second. Open the app and
 CarPlay is there. No dashboard, no settings. For those there is [Lysview](../README.md). **Install one of the two, not both.**
 
@@ -12,5 +17,3 @@ This version has not been tried in a car yet. Its CarPlay is the code of Lysview
 
 `python build.py carplay` in the folder above makes the package, `python build.py carplay usb AA` a file for a USB stick too. The code is that of
 [../view](../view), without what [none.c](none.c) stands in for. Licence and credits are those of Lysview's CarPlay: see [NOTICE.txt](NOTICE.txt).
-
-Lysview is free. Optional donations: [PayPal](https://paypal.me/Zephyre195). They do not buy features or support.
