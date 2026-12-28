@@ -203,6 +203,8 @@ static int find_calls(void)
   return 1;
 }
 
+static int locked(HANDLE it, u32 ms) { u32 r = WaitForSingleObject(it, ms); return r == 0 || r == 0x80; }
+
 static u32 said;                                       /* what the menu itself said last */
 static int quicker;                                    /* 1: the menu has just said something, and so nothing was said here */
 
@@ -225,7 +227,7 @@ static int say(u32 what)
   for (int i = 0; i < 100; i++) {
     u32 put = calls->put, state = calls->state;
     Sleep(5);
-    if (state != FREE || calls->state != FREE || calls->put != put || WaitForSingleObject(calls_lock, 200)) continue;
+    if (state != FREE || calls->state != FREE || calls->put != put || !locked(calls_lock, 200)) continue;
     int ours = calls->state == FREE && calls->put == put;
     quicker = ours && unit->dll && unheard();
     if (ours && !quicker) {
@@ -239,8 +241,8 @@ static int say(u32 what)
     if (!ours) continue;
     u32 t = GetTickCount();
     while (calls->state < 3 && GetTickCount() - t < 2000) Sleep(1);
-    state = calls->state;
     WaitForSingleObject(calls_lock, 1000);             /* it has the lock until it has cleared the event for the wait after its answer */
+    state = calls->state;
     calls->state = FREE;
     ReleaseMutex(calls_lock);
     SetEvent(calls_event);
@@ -685,7 +687,7 @@ static void read_ring(u32 now)
     if (n != 8) show_picture(n, now);
   }
   was_behind = (ring->put - at + RING) % RING;
-  if (ring->used > RING / 2 && now - got_moved > (carplay_plane && (count.freed || graph30_alone()) ? 100u : 1000u) && was_behind < RING / 4 && !WaitForSingleObject(ring_lock, 20)) {
+  if (ring->used > RING / 2 && now - got_moved > (carplay_plane && (count.freed || graph30_alone()) ? 100u : 1000u) && was_behind < RING / 4 && locked(ring_lock, 20)) {
     ring->got = ring->put; ring->used = 0;             /* the unit's player does not read: the writer would wait for it, half a second for each picture */
     SetEvent(ring_event);
     ReleaseMutex(ring_lock);

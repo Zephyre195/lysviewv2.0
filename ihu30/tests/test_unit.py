@@ -15,10 +15,10 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "chosen", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "web", "nosite", "replug", "handed", "nolist", "shut", "unread", "odd", "foreign", "numb"]
+STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "chosen", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "web", "nosite", "replug", "handed", "nolist", "shut", "unread", "odd", "foreign", "numb", "orphaned", "justlate"]
 STORIES += [s + "@3.0" for s in STORIES] + ["soft@3.0", "hurt@3.0", "lag@3.0", "late@3.0", "slow", "slow@3.0", "race", "race@3.0", "race2@3.0", "reverse@3.0", "reverse_call@3.0", "reverse_short@3.0", "reverse_twice@3.0", "reverse_end@3.0", "keeps", "keeps@3.0"]              # the same with the other known unit, and its own: no decoder library
 STORIES += [s + "@hw" for s in ("plane", "small", "menu", "jam", "playerless", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "web", "replug", "handed", "nolist",
-                                "late", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "notjoined", "stops", "falls", "nokey", "opening", "fine", "finefails", "finesilent", "smoothfails", "smoothagain", "bothfail", "smooth", "fineend", "smoothend", "chosen", "taken_", "unseen", "coveredever", "coveredcall", "reverse", "reverse_call", "reverse_short", "reverse_twice", "reverse_end", "reverse_slow", "reverse_thrice", "reverse_given", "reverse_lost", "away", "strange", "wish", "shut", "unread", "odd", "foreign", "numb")]      # a 3.0 whose own filters show the picture
+                                "late", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "notjoined", "stops", "falls", "nokey", "opening", "fine", "finefails", "finesilent", "smoothfails", "smoothagain", "bothfail", "smooth", "fineend", "smoothend", "chosen", "taken_", "unseen", "coveredever", "coveredcall", "reverse", "reverse_call", "reverse_short", "reverse_twice", "reverse_end", "reverse_slow", "reverse_thrice", "reverse_given", "reverse_lost", "away", "strange", "wish", "shut", "unread", "odd", "foreign", "numb", "orphaned", "justlate")]      # a 3.0 whose own filters show the picture
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES:
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
@@ -181,7 +181,7 @@ def call(fn, *args):
 
 
 # ---- the stand-ins ----
-files, events, next_handle, locks, last_error, held, soon_done = {}, {}, 100, {}, 0, [], []
+files, events, next_handle, locks, last_error, held, orphaned_locks, soon_done = {}, {}, 100, {}, 0, [], set(), []
 wrote = {}                                             # bytes into each file
 props, links, timers, drawn, updates, tiles = {}, {}, {}, {}, 0, []
 layout = (0, 0, 0, 0, 0, 0, 0)
@@ -275,6 +275,7 @@ def on_call(_uc, at, _size, _):
         if files[e] == "mutex UI_FUNCDB_QUEUE_SYNC_FUNCTION_07" and Car.locked:
             def ours(): held.append(files[e]); return 0
             return pause("Wait", now + ms, lambda: not Car.locked, lambda: 258 if Car.locked else ours())
+        if files[e] in orphaned_locks: orphaned_locks.remove(files[e]); held.append(files[e]); uc.reg_write(R[0], 0x80); return
         if files[e][:5] == "mutex": held.append(files[e]); uc.reg_write(R[0], 0); return      # pause() sees to it that none is held in sleep
 
         def end():
@@ -1624,6 +1625,23 @@ def numb():
     for _ in range(2): check("then it does not give its object: that is made once, and the library loaded once more", not once_more() and loads() == 2, (Car.touches, loads()))
     Car.hides = False
     for _ in range(2): check("the time after that taps arrive, and from then on", once_more() and loads() == 2, (Car.touches, loads()))
+
+
+def orphaned():
+    Car.plays = False
+    connected(first_size=False); orphaned_locks.add("mutex UI_FUNCDB_QUEUE_SYNC_FUNCTION_07"); live((10, 56 + 188, 748, 480))
+    check("a program died with the queue's lock: CarPlay opens at the first call, and the lock is free again", Car.says == [3] and not orphaned_locks and not held, (Car.says, orphaned_locks, held))
+    orphaned_locks.add("mutex DIPOQUEUELOCK"); advance(30000)
+    check("one died with the ring's lock: the ring is emptied all the same, and the lock is free again", len(Decoder.given) > 850 and Decoder.given == Car.sent[:len(Decoder.given)] and Car.lost < 3 and not orphaned_locks and not held, (len(Decoder.given), len(Car.sent), Car.lost, orphaned_locks, held))
+    place(3); advance(1500); check("and the car gets the screen back", Car.says == [3, Car.OTHER] and Car.get(Car.SCREEN + 0x1C) == 0, Car.says)
+
+
+def justlate():
+    Car.answers = False
+    connected(); press(2, 1); until(lambda: u32(Car.QUEUE + 16) == 1, 2000)
+    def answer(): Car.locked, Car.answers = False, True; Car.round()
+    soon_done.extend([(now + 1900, lambda: setattr(Car, "locked", True)), (now + 2200, answer)])
+    check("DiPO.exe has the lock when the two seconds are over, and answers before it lets go: that counts", until(lambda: props["live"] == 2, 8000) and Car.says == [3], (props, Car.says))
 
 
 print("----", STORY)
