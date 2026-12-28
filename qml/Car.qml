@@ -32,7 +32,7 @@ Item {
     property int tenths: there && n[33] > (n[30] > 1 ? 100 : 30) ? 10 : 1
     property bool day: there && n[37] === 0
     property bool low: reach > 0 && reach < (far === "mi" ? 50 : 80)
-    // what is worth a message, as behind the wheel (view/gauge.c); a window is not
+    // what is worth a message; a window is not
     property string alarm: doors.length === 1 ? ({ "driver": "Driver's door is open", "front passenger": "Passenger's door is open", "behind driver": "Door behind you is open", "behind passenger": "Rear passenger's door is open", "boot": "Boot is open" })[doors[0]]
                          : doors.length ? doors.length + " doors are open" : tyres.length ? "Check the " + tyres[0] + " tyre" : low ? "Low fuel" : ""
     property bool wrong: low || doors.length + windows.length + tyres.length > 0

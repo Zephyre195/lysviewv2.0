@@ -39,22 +39,19 @@ static u32 dipo_id;
 static HANDLE (*open_process)(DWORD, BOOL, DWORD);
 static BOOL (*read_memory)(HANDLE, const void *, void *, DWORD, DWORD *), (*write_memory)(HANDLE, void *, const void *, DWORD, DWORD *);
 
-int dipo_peek(u32 at, void *to, u32 n)
+static int peek(u32 at, void *to, u32 n)
 {
   DWORD got = 0;
   return read_memory(dipo, (const void *)at, to, n, &got) && got == n;
 }
-static u32 word(u32 at) { u32 v = 0; return dipo_peek(at, &v, 4) ? v : 0; }
-int dipo_poke(u32 at, const void *from, u32 n)
+static u32 word(u32 at) { u32 v = 0; return peek(at, &v, 4) ? v : 0; }
+static int poke(u32 at, const void *from, u32 n)
 {
   DWORD put = 0;
   if (write_memory(dipo, (void *)at, from, n, &put) && put == n) return 1;
   LOGE("[car] writing %u bytes at %x failed, error %u", n, at, GetLastError());
   return 0;
 }
-#define peek dipo_peek
-#define poke dipo_poke
-HANDLE dipo_process(void) { return dipo; }
 static int poke_word(u32 at, u32 v) { return poke(at, &v, 4); }
 
 typedef struct { DWORD size, usage, id, heap, module, threads, parent; LONG priority; DWORD flags; wchar_t exe[260]; DWORD base, key; } process_entry;
@@ -194,9 +191,9 @@ static int say(u32 what)
 }
 
 /* ---- what is going on in DiPO.exe ---- */
+enum { RATE = 60 };                                    /* pictures a second */
 static struct { u32 settings, told, screen, input, session, status, owner, stream; } is;
 static const u32 unit_size[6] = { 748, 480, 134, 86, 8, 60 }, our_size[6] = { FULL_W, FULL_H, 134, 153, 8, 60 };      /* 748 pixels are 134 mm */
-static u32 rate(int ours) { return ours && map_wanted() ? 30 : 60; }      /* pictures a second. With the map behind the wheel as well, 60 are too many for the unit */
 
 
 /* The first iPhone after the unit's start is told the size in the settings, which is then noted down for all that follow. From then on the
@@ -218,13 +215,13 @@ static int set_settings(int ours)
 {
   const u32 *to = ours ? our_size : unit_size;
   LOG("[car] picture size in the settings: %ux%u", to[0], to[1]);
-  return poke(is.settings, to, 5 * 4) && poke_word(is.settings + 20, rate(ours));
+  return poke(is.settings, to, 5 * 4) && poke_word(is.settings + 20, RATE);
 }
 static int set_told(int ours)
 {
   const u32 *to = ours ? our_size : unit_size;
   LOG("[car] the next iPhone is told %ux%u", to[0], to[1]);
-  return poke(is.told + 0x18, to, 16) && poke_word(is.told + 0x10, rate(ours));
+  return poke(is.told + 0x18, to, 16) && poke_word(is.told + 0x10, RATE);
 }
 
 static int sizes(void)                                 /* does what the page has asked for; gives carplay_size, or -1: out of reach */
@@ -243,9 +240,8 @@ static int sizes(void)                                 /* does what the page has
     if (is.told || is.session <= 1) { holds = wish; new_size = 0; }      /* or the first iPhone is just connecting: once more when it is noted down */
     next = wish > 0;
   }
-  /* the map was turned on or off since: both count from the next connection on */
-  if (is.told && next && word(is.told + 0x10) != rate(1)) { LOG("[car] the next iPhone is told %u pictures a second", rate(1)); if (!poke_word(is.told + 0x10, rate(1))) return -1; }
-  if (alone && has && next && v[5] != rate(1) && !poke_word(is.settings + 20, rate(1))) return -1;
+  if (is.told && next && word(is.told + 0x10) != RATE) { LOG("[car] the next iPhone is told %u pictures a second", RATE); if (!poke_word(is.told + 0x10, RATE)) return -1; }
+  if (alone && has && next && v[5] != RATE && !poke_word(is.settings + 20, RATE)) return -1;
   int to = alone ? next : carplay_w != FULL_W ? has : carplay_h == FULL_H ? 1 : carplay_h == (int)unit_size[1] ? 0 : has;
   if (to != has && !set_settings(to)) return -1;
   return to ? next ? 2 : 3 : next ? 1 : 0;
@@ -509,9 +505,6 @@ static int leave_mark(const wchar_t *name)
   CloseHandle(h);
   return 1;
 }
-static const wchar_t *const KIND[KINDS] = { L"map", L"map-only", L"map-turns" };
-void map_mark(int on, int kind) { for (int i = 0; i < KINDS; i++) if (on && i == kind) leave_mark(KIND[i]); else DeleteFileW(kept(KIND[i])); }
-void map_trying(int on) { if (on) leave_mark(L"map-try"); else { DeleteFileW(kept(L"map-try")); DeleteFileW(kept(L"map-try-2")); } }
 volatile int look_state;
 static const wchar_t *const LOOK[2] = { L"look-light", L"look-dark" };
 void look_set(int look) { for (int i = 0; i < 2; i++) if (look == i + 1) leave_mark(LOOK[i]); else DeleteFileW(kept(LOOK[i])); look_state = look; }
@@ -524,24 +517,10 @@ void accent_set(int which) { for (int i = 1; i < ACCENTS; i++) keep_mark(ACCENT[
 static void choices_remembered(void)
 {
   look_state = there(LOOK[0]) ? 1 : there(LOOK[1]) ? 2 : 0;
-  gauge_on = there(L"gauge");
-  map_chip = there(L"chip-map");
-  if (there(L"soft-try")) { LOGE("[map] the last start ended while the processor's decoder began: the unit's own is used"); DeleteFileW(kept(L"soft-try")); map_chip = 1; leave_mark(L"chip-map"); }
   for (int i = 1; i < ACCENTS; i++) if (there(ACCENT[i])) accent_state = i;
-}
-static void map_remembered(void)
-{
-  int kind = 0;
-  while (kind < KINDS && !there(KIND[kind])) kind++;
-  if (kind == KINDS) return;
-  if (there(L"map-try-2") && there(L"map-try")) { LOGE("[map] twice the unit went down while the iPhone connected: it is left off"); map_trying(0); map_mark(0, 0); map_kind = kind; map_state = MAP_GIVEN_UP; return; }
-  if (there(L"map-try")) { LOG("[map] the unit went down while the iPhone connected"); leave_mark(L"map-try-2"); DeleteFileW(kept(L"map-try")); }
-  LOG("[map] it was on, kind %d", kind);
-  map_was_on(kind);
 }
 static void remembered(void)
 {
-  map_remembered();
   if (!there(L"full")) return;
   if (there(L"full-try")) { LOG("[car] the last start ended within a minute, so the size is left alone this time"); DeleteFileW(kept(L"full-try")); return; }
   if (!leave_mark(L"full-try")) return;
@@ -610,14 +589,12 @@ static DWORD worker(void *unused)
       }
       if (!look()) {
         LOGE("[car] DiPO.exe has ended");
-        map_gone();
         calls = 0; taken = 0; ready = 0; carplay_busy = 0; area_was[2] = 0; player_gets = ALL; carplay_link = LINK_NONE; carplay_size = holds = 0;      /* its handle stays open: the other thread may be using it */
         if (state) { state = 0; end_live(LIVE_NO); }
         continue;
       }
     }
     if (!ready) continue;
-    map_beat(now, (int)is.session);
     static int opened;
     if (!opened && carplay_link == LINK_PHONE) { opened = 1; open_ring(); }
     /* After the camera or a call the menu says "CarPlay" where the phone's sound plays. DiPO.exe then lets the phone have its screen again

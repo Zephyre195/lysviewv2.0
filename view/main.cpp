@@ -64,7 +64,6 @@ extern "C" int ihu_main(void)
   shell_qml_loaded(shell);
   LOG("[view] entering the event loop");
   int rc = QGuiApplication::exec();
-  display_show(0);                                         /* the car's own map again */
   carplay_end();
   android_end();
   web_command_in(WEB_OPEN, 0);

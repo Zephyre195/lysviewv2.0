@@ -52,11 +52,10 @@ void settings_load(void)
 {
   wchar_t w[320];
   DWORD n = 0;
-  g_set.map = -1;                                      /* not chosen yet */
   path_of(w);
   char *t = ihu_file_exists(w) ? ihu_read_file(w, &n) : 0;
   if (t) { settings_text(t, n); ihu_free(t); }
-  if (g_set.map < 0) g_set.map = 0;                    /* Lysview: only when it is asked for */
+  g_set.map = 0;                                       /* Lysview has no button for it any more: off, also where it was on before */
 }
 
 void settings_save(void)

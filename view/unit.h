@@ -47,29 +47,6 @@ void carplay_press(void);                              /* a finger has come down
 void carplay_end(void);                                /* before the program ends: the unit's own size again */
 
 void set_start_codes(u8 *p, u32 n);                    /* in place of each unit's length */
-int dipo_peek(u32 at, void *to, u32 n), dipo_poke(u32 at, const void *from, u32 n);      /* DiPO.exe's memory; its thread only */
-HANDLE dipo_process(void);
-
-/* ---- map.c ---- */
-enum { MAP_NO_DECODER = -4, MAP_OTHER, MAP_CLOSED, MAP_GIVEN_UP, MAP_OFF, MAP_WAITS, MAP_REPLUG, MAP_ASKED, MAP_NONE, MAP_LIVE };      /* OTHER: not the library we know; GIVEN_UP: the iPhone did not connect with it; WAITS: for the iPhone; REPLUG: it was connected before; NONE: it is, but sends none */
-enum { KIND_ALL, KIND_MAP, KIND_TURNS, KINDS };        /* the map with the next turn; the map alone; the turns alone */
-extern volatile int map_state, map_kind;
-void map_set(int on, int kind);
-void map_was_on(int kind);
-void map_trying(int on);                               /* a mark while an iPhone connects: does the unit go down with it? (carplay.c) */
-void map_mark(int on, int kind);                       /* remembers it for the next start (carplay.c) */
-void map_beat(u32 now, int session);
-void map_gone(void);
-/* map_video.c, as below */
-extern volatile int map_failed, map_chip, map_lost;      /* map_chip: the unit's decoder is wanted for it, not the processor; map_lost: a whole picture is needed */
-void map_way(int chip);                                 /* remembered for the next starts (map.c) */
-extern volatile unsigned map_pictures;
-int map_wanted(void);                                  /* it is turned on */
-void map_start(int width, int height, int crop_x, int crop_y, int crop_w, int crop_h);
-void map_push(const u8 *p, u32 n, u32 ts, int config);
-int map_room(void);
-void map_stop(void);
-const u8 *map_look(const u8 **uv, int *w, int *h);
 
 /* ---- video.c ---- */
 extern volatile int video_failed;                      /* 1: the decoder cannot be had */
@@ -80,11 +57,8 @@ void video_push(const u8 *p, u32 n, u32 ts, int config);
 int video_room(void);                                  /* how many more video_push takes now */
 void video_stop(void);
 void copy_large(u8 *to, const u8 *from, u32 n);        /* memory that is not cached, a multiple of 4 */
-void row_colours(u32 *to, const u8 *y, const u8 *uv, int n);      /* convert.c */
-void row_mixed(u8 *to, const u8 *u, const u8 *v, int n);
 void video_drawn(void);                                /* the picture that video_take gave has been drawn: for the log */
 /* the newest picture: planes of w x h bytes and w/2 x h/2 pairs; 0: none. Drawing thread only; it stays valid until the next call. */
-const u8 *video_look(const u8 **uv, int *w, int *h);   /* the same for display.c's thread, whose picture is its own until its next call */
 const u8 *video_take(const u8 **uv, int *w, int *h, int *fresh);
 
 /* ---- screen.c ---- */
@@ -112,22 +86,9 @@ void android_set(int on);                              /* remembered for the nex
 void android_beat(void);                               /* five times a second */
 void android_show(int on);                             /* whether its picture is wanted on the screen */
 void android_command(int what, int value);             /* ../auto/link.h: LINK_... */
-int android_map(void);                                 /* 1: its map is behind the wheel */
 unsigned android_pictures(void);                       /* how many so far */
 const u8 *android_take(const u8 **uv, int *w, int *h, int *fresh);      /* as video_take */
 void android_end(void);
-
-/* ---- display.c ---- */
-enum { DISPLAY_NONE = -1, DISPLAY_OFF, DISPLAY_MAP = 2, DISPLAY_GAUGE };      /* NONE: no other screen that can be drawn on */
-extern volatile int display_state;
-void display_crashed(void);                            /* start.c, before anything else */
-void display_show(int what);                           /* 0: off, 2: the iPhone's map, 3: gauge.c's picture */
-/* ---- gauge.c ---- */
-enum { GAUGE_W = 640, GAUGE_H = 384 };                 /* the rows of the driver display that can be seen, as in map.c */
-extern volatile int gauge_on;
-void gauge_set(int what);                              /* 0 off, 1 on: remembered; 2 not now, for the tests, 3 again */
-void gauge_beat(void);
-const u32 *gauge_look(unsigned *number);
 
 /* ---- car.c ---- */
 typedef struct { int any, known, unit[3], value[4]; u8 now[14], normal[14]; } car_facts;      /* any: the car has said something; known: `normal` is what it says while all is shut. The rest: car.c */

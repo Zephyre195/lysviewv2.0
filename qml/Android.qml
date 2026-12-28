@@ -6,7 +6,6 @@ Item {
     property int state_: 0                        // of its program: 0 off, 1 on, 2 it ends, -1 it has ended by itself
     property int stage: 0                         // 0 no phone, 1 to 5 the phone is asked, 6 it runs, 7 and 8 it is over
     property int bad: 0                           // 1: no decoder, 2: left alone, as the last start ended with it
-    property int map: 0                           // 1: behind the wheel, 2: left alone, as the last start ended with it
     property int fps: 30
     property int size: 100
     property string head: ""
@@ -32,13 +31,6 @@ Item {
             name: aa.stage === 6 && aa.phone !== "" ? aa.phone : "Android Auto"; detail: aa.line
             reached: aa.stage === 6 && !aa.bad; warn: aa.on && aa.bad > 0 || aa.state_ === -1
             action: aa.state_ === 2 ? "" : aa.on ? "Turn off" : "Turn on"; onTapped: aa.command(30, aa.on ? 0 : 1)
-        }
-        Stop {
-            objectName: "aaMap"
-            visible: aa.on; height: visible ? 92 : 0
-            name: "Map behind the wheel"; reached: aa.map === 1; warn: aa.map === 2
-            detail: aa.map === 2 ? "Left off, as the last start failed" : aa.map ? "While navigating. Work in progress." : "Off. Work in progress."
-            action: aa.map === 1 ? "Turn off" : "Turn on"; onTapped: aa.command(35, aa.map === 1 ? 0 : 1)
         }
         Stop {
             objectName: "aaSize"
