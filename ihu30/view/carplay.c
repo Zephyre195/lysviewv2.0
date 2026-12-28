@@ -120,12 +120,27 @@ static u32 programs(void)
   return id;
 }
 
-static int known(void)
+enum { WHEN_READ = 1u << 31 };
+static u32 causes[8], causes_logged;
+static int new_cause(u32 cause)
+{
+  for (u32 i = 0; i < causes_logged; i++) if (causes[i] == cause) return 0;
+  if (causes_logged == sizeof causes / sizeof causes[0]) return 0;
+  causes[causes_logged++] = cause;
+  return 1;
+}
+
+static int known(HANDLE program)
 {
   static u32 part[1024];
   u32 sum = 0x811C9DC5u;
   for (u32 at = CODE; at < CODE + CODE_BYTES; at += sizeof part) {
-    if (!peek(at, part, sizeof part)) { LOGE("[car] DiPO.exe cannot be read at %x, error %u", at, GetLastError()); return LINK_CLOSED; }
+    DWORD got = 0;
+    if (!read_memory(program, (const void *)at, part, sizeof part, &got) || got != sizeof part) {
+      u32 error = GetLastError();
+      if (new_cause(error | WHEN_READ)) LOGE("[car] DiPO.exe cannot be read at %x, error %u", at, error);
+      return LINK_CLOSED;
+    }
     for (int i = 0; i < 1024; i++) sum = (sum ^ part[i]) * 0x01000193u;
   }
   for (unsigned i = 0; i < sizeof units / sizeof units[0]; i++)
@@ -779,14 +794,17 @@ static DWORD worker(void *unused)
       if (!ready) {
         if (searched && now - searched < 2000) continue;
         searched = now | 1;
-        if (carplay_link < 0 || !(dipo_id = programs())) continue;
-        dipo = open_process(0, 0, dipo_id);
-        if (!dipo) dipo = open_process(0x1F0FFF, 0, dipo_id);
-        LOG("[car] DiPO.exe is process %x, handle %x, error %u", dipo_id, (u32)dipo, dipo ? 0 : GetLastError());
-        carplay_link = dipo ? known() : LINK_CLOSED;
+        if (carplay_link == LINK_OTHER || !(dipo_id = programs())) continue;
+        HANDLE program = open_process(0, 0, dipo_id);
+        if (!program) program = open_process(0x1F0FFF, 0, dipo_id);
+        u32 error = program ? 0 : GetLastError();
+        if (!program && new_cause(error)) LOGE("[car] DiPO.exe is process %x and cannot be opened, error %u", dipo_id, error);
+        carplay_link = program ? known(program) : LINK_CLOSED;
+        if (carplay_link != LINK_CLOSED) LOG("[car] DiPO.exe is process %x, handle %x", dipo_id, (u32)program);
         ready = carplay_link > 0;
         carplay_choice = ready && unit->dll;
         if (carplay_choice && !graph30_check()) no_plane = 1;
+        if (ready) { dipo = program; causes_logged = 0; } else if (program) CloseHandle(program);
         continue;
       }
       if (!look()) {

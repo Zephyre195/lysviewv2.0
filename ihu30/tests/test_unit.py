@@ -15,10 +15,10 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "chosen", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "web", "nosite", "replug", "handed", "nolist"]
+STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "chosen", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "web", "nosite", "replug", "handed", "nolist", "shut", "unread"]
 STORIES += [s + "@3.0" for s in STORIES] + ["soft@3.0", "hurt@3.0", "lag@3.0", "late@3.0", "slow", "slow@3.0", "race", "race@3.0", "race2@3.0", "reverse@3.0", "reverse_call@3.0", "reverse_short@3.0", "reverse_twice@3.0", "reverse_end@3.0", "keeps", "keeps@3.0"]              # the same with the other known unit, and its own: no decoder library
 STORIES += [s + "@hw" for s in ("plane", "small", "menu", "jam", "playerless", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "web", "replug", "handed", "nolist",
-                                "late", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "notjoined", "stops", "falls", "nokey", "opening", "fine", "finefails", "finesilent", "smoothfails", "smoothagain", "bothfail", "smooth", "fineend", "smoothend", "chosen", "taken_", "unseen", "coveredever", "coveredcall", "reverse", "reverse_call", "reverse_short", "reverse_twice", "reverse_end", "reverse_slow", "reverse_thrice", "reverse_given", "reverse_lost", "away", "strange", "wish")]      # a 3.0 whose own filters show the picture
+                                "late", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "notjoined", "stops", "falls", "nokey", "opening", "fine", "finefails", "finesilent", "smoothfails", "smoothagain", "bothfail", "smooth", "fineend", "smoothend", "chosen", "taken_", "unseen", "coveredever", "coveredcall", "reverse", "reverse_call", "reverse_short", "reverse_twice", "reverse_end", "reverse_slow", "reverse_thrice", "reverse_given", "reverse_lost", "away", "strange", "wish", "shut", "unread")]      # a 3.0 whose own filters show the picture
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES:
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
@@ -353,11 +353,11 @@ def on_call(_uc, at, _size, _):
         s[1] += 1
         if i < len(have): a = arg(1); assert u32(a) == 564, u32(a); r = 1; w32(a + 8, 0x100 + have[i][0]); wput(a + 36, have[i][1])
     # the unit's CarPlay program
-    elif n == "OpenProcess": assert arg(2) == Car.ID; r = 0 if STORY == "closed" else handle("DiPO.exe"); last_error = 5
+    elif n == "OpenProcess": assert arg(2) == Car.ID; r = 0 if now < Car.shut else handle("DiPO.exe"); last_error = 5
     elif n == "ReadProcessMemory":
         a, size = arg(1), arg(3)
         assert files[arg(0)] == "DiPO.exe"
-        if Car.lives and Car.LOW <= a and a + size <= Car.HIGH: uc.mem_write(arg(2), bytes(Car.mem[a:a + size])); w32(arg(4), size); r = 1
+        if Car.lives and now >= Car.unread and Car.LOW <= a and a + size <= Car.HIGH: uc.mem_write(arg(2), bytes(Car.mem[a:a + size])); w32(arg(4), size); r = 1
     elif n == "WriteProcessMemory":
         a, size = arg(1), arg(3); assert files[arg(0)] == "DiPO.exe"
         assert a >= (0xB8000 if MODEL else 0xC0000), "it writes into the code: %x" % a
@@ -504,6 +504,7 @@ class Car:
     mem, lives, written, says, asked_menu, asked_phone, fingers, sent, lost = bytearray(HIGH), True, [], [], [], [], [], [], 0
     signalled, woken, locked, waits, todo, busy, slow = False, False, False, False, [], 0, 0
     answers, plays, phone_sends, stream, size, touches = True, True, True, False, None, []
+    shut, unread = 0, 0                                # until when it cannot be opened, or read
     interface, event_set, player, played = 0, False, "none", 0      # player: "waits" for the ring's event, "reads", "failed", "none"
     shared = {"UI_FUNCDB_SHAREDINFO_MEMORY": SHARED, "UI_FUNCDB_QUEUE_FUNCTION_07": SHARED + 0x8000, "DIPOQUEUEMEM": SHARED + 0x20000}
     LISTED, QUEUE, DATA = SHARED + 4, SHARED + 0x8000, SHARED + 0x20000
@@ -1561,10 +1562,11 @@ def nosite():
 def other():
     start(); place(4); advance(300); Car.connect(); press(1, 1); press(2, 1); advance(3000)
     check("another DiPO.exe is not touched", now_is("car", "size", "live") == (-2, 0, 0) and not Car.written and not Car.says, (props, Car.written))
+    check("nor looked at again", the_log().count("is another one") == 1)
 
 
 def closed():
-    start(); place(4); press(1, 1); press(2, 1); advance(3000)
+    Car.shut = NEVER; start(); place(4); press(1, 1); press(2, 1); advance(3000)
     check("no way in", props["car"] == -1 and not Car.written, props)
 
 
@@ -1574,11 +1576,26 @@ def refused():
     Car.connect(); advance(700); press(2, 1); advance(3000); check("not by Show CarPlay either", not Car.says and props["live"] == 0)
 
 
+def out_of_reach(how):
+    said = lambda: [x for x in the_log().splitlines() if "[car]" in x]
+    setattr(Car, how, now + 30000); start(); place(4); press(2, 1); advance(3000); before = said(); advance(16000)
+    check("the page says that DiPO.exe is out of reach", props["car"] == -1 and not Car.written, props)
+    check("and the log says it once", said() == before and sum("ERROR" in x for x in before) == 1, said())
+    check("then it is found, and the size is set", until(lambda: now_is("car", "size") == (1, 2), 12000) and picture_size() == Car.OURS, props)
+    check("no handle is left of all the tries", list(files.values()).count("DiPO.exe") == 1, list(files.values()).count("DiPO.exe"))
+    Car.connect(); check("the picture comes by itself", until(lambda: now_is("live", "pictureHeight") == (2, 856), 6000), props)
+    advance(300); check("and taps arrive", tap(), Car.touches)
+
+
+def shut(): out_of_reach("shut")
+def unread(): out_of_reach("unread")
+
+
 print("----", STORY)
 globals()[STORY]()
 broken = [hex(a) for a, n in sizes.items() if bytes(uc.mem_read(a + n, 16)) != b"\xA5" * 16]
 check("no write behind a block of memory", not broken, broken)
 errors = [x for x in the_log().splitlines() if "ERROR" in x or " there is no " in x]
 if VERBOSE: print(the_log())
-check("no errors in the log but those expected", STORY in ("web", "hurt", "lag", "late", "slow", "race", "race2", "nolist", "broken", "silent", "busy", "nothing", "gone", "stale", "other", "closed", "refused", "nokey", "notjoined", "finefails", "finesilent", "smoothfails", "smoothagain", "bothfail", "stops", "falls", "reverse_twice", "reverse_slow", "reverse_thrice", "camerafirst", "camerarace", "cameratwice", "covered", "taken_", "unseen", "coveredever", "coveredcall", "strange", "wish") or not errors, errors)
+check("no errors in the log but those expected", STORY in ("web", "hurt", "lag", "late", "slow", "race", "race2", "nolist", "broken", "silent", "busy", "nothing", "gone", "stale", "other", "closed", "refused", "nokey", "notjoined", "finefails", "finesilent", "smoothfails", "smoothagain", "bothfail", "stops", "falls", "reverse_twice", "reverse_slow", "reverse_thrice", "camerafirst", "camerarace", "cameratwice", "covered", "taken_", "unseen", "coveredever", "coveredcall", "strange", "wish", "shut", "unread") or not errors, errors)
 sys.exit(1 if fails else 0)
