@@ -1,7 +1,7 @@
 # Lysview CarPlay
 
 <p align="center">
-  <a href="https://paypal.me/Zephyre195"><img src="../art/donate.svg" width="720" alt="Enjoying Lysview? Help keep it on the road. Donate with PayPal"></a><br>
+  <a href="https://paypal.me/Zephyre195"><img src="../art/donate.svg" width="860" alt="Enjoying Lysview? Help keep it on the road. Donate with PayPal"></a><br>
   <sub>Lysview is free. A donation by PayPal is optional and does not buy features, support or early access.</sub>
 </p>
 
