@@ -12,3 +12,5 @@ This version has not been tried in a car yet. Its CarPlay is the code of Lysview
 
 `python build.py carplay` in the folder above makes the package, `python build.py carplay usb AA` a file for a USB stick too. The code is that of
 [../view](../view), without what [none.c](none.c) stands in for. Licence and credits are those of Lysview's CarPlay: see [NOTICE.txt](NOTICE.txt).
+
+Lysview is free. Optional donations: [PayPal](https://paypal.me/Zephyre195). They do not buy features or support.
