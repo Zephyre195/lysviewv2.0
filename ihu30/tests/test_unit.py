@@ -15,10 +15,10 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "chosen", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "web", "nosite", "replug", "handed", "nolist", "shut", "unread", "odd", "foreign"]
+STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "chosen", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "web", "nosite", "replug", "handed", "nolist", "shut", "unread", "odd", "foreign", "numb"]
 STORIES += [s + "@3.0" for s in STORIES] + ["soft@3.0", "hurt@3.0", "lag@3.0", "late@3.0", "slow", "slow@3.0", "race", "race@3.0", "race2@3.0", "reverse@3.0", "reverse_call@3.0", "reverse_short@3.0", "reverse_twice@3.0", "reverse_end@3.0", "keeps", "keeps@3.0"]              # the same with the other known unit, and its own: no decoder library
 STORIES += [s + "@hw" for s in ("plane", "small", "menu", "jam", "playerless", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "web", "replug", "handed", "nolist",
-                                "late", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "notjoined", "stops", "falls", "nokey", "opening", "fine", "finefails", "finesilent", "smoothfails", "smoothagain", "bothfail", "smooth", "fineend", "smoothend", "chosen", "taken_", "unseen", "coveredever", "coveredcall", "reverse", "reverse_call", "reverse_short", "reverse_twice", "reverse_end", "reverse_slow", "reverse_thrice", "reverse_given", "reverse_lost", "away", "strange", "wish", "shut", "unread", "odd", "foreign")]      # a 3.0 whose own filters show the picture
+                                "late", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "notjoined", "stops", "falls", "nokey", "opening", "fine", "finefails", "finesilent", "smoothfails", "smoothagain", "bothfail", "smooth", "fineend", "smoothend", "chosen", "taken_", "unseen", "coveredever", "coveredcall", "reverse", "reverse_call", "reverse_short", "reverse_twice", "reverse_end", "reverse_slow", "reverse_thrice", "reverse_given", "reverse_lost", "away", "strange", "wish", "shut", "unread", "odd", "foreign", "numb")]      # a 3.0 whose own filters show the picture
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES:
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
@@ -337,7 +337,7 @@ def on_call(_uc, at, _size, _):
     # programs and libraries
     elif n == "CreateThread": r = handle("thread"); born.append((arg(2), arg(3))); arg(5) and w32(arg(5), 0x500)
     elif n in ("CeSetThreadPriority", "AddVectoredExceptionHandler"): r = 1
-    elif n == "LoadLibraryW": r = 0 if (REAL and wstr(arg(0)) == "libomxr_core.dll") or wstr(arg(0)) == "NDeviceLib.dll" else handle(wstr(arg(0)))
+    elif n == "LoadLibraryW": t = wstr(arg(0)); Car.loads.append(t); r = 0 if (REAL and t == "libomxr_core.dll") or t in ("NDeviceLib.dll", Car.missing) else handle(t)
     elif n == "GetProcAddressW": r = stub(wstr(arg(1)))
     elif n == "CeGetTotalProcessors": r = 4
     elif n == "CeGetIdleTimeEx": assert 1 <= arg(0) <= 4; w32(arg(1), int(now) * arg(0) // 5); r = 1
@@ -345,8 +345,8 @@ def on_call(_uc, at, _size, _):
         if STORY == "lag": return pause("Sleep", now + Decoder.takes)
     elif n == "CeGetProcessAffinity": w32(arg(1), 1); r = 1
     elif n == "CeSetProcessAffinity": assert arg(1) == 0; r = 1
-    elif n == "??_FIPI_ExternalInterface@@QAAXXZ": uc.mem_write(arg(0), b"\1" * 0x600); Car.interface = arg(0)
-    elif n == "?GetInstance@IPI_ExternalInterface@@KAPAV1@XZ": r = Car.interface
+    elif n == "??_FIPI_ExternalInterface@@QAAXXZ": assert not Car.interface, "IPILib's object is made twice"; uc.mem_write(arg(0), b"\1" * 0x600); Car.interface = arg(0)
+    elif n == "?GetInstance@IPI_ExternalInterface@@KAPAV1@XZ": r = 0 if Car.hides else Car.interface
     elif n == "CreateToolhelp32Snapshot": r = handle([list(enumerate(running)), 0])
     elif n in ("Process32First", "Process32Next"):
         have, i = s = files[arg(0)]
@@ -504,7 +504,7 @@ class Car:
     mem, lives, written, says, asked_menu, asked_phone, fingers, sent, lost = bytearray(HIGH), True, [], [], [], [], [], [], 0
     signalled, woken, locked, waits, todo, busy, slow = False, False, False, False, [], 0, 0
     answers, plays, phone_sends, stream, size, touches = True, True, True, False, None, []
-    shut, unread = 0, 0                                # until when it cannot be opened, or read
+    shut, unread, missing, hides, loads = 0, 0, None, False, []     # until when it cannot be opened, or read; a library that cannot be loaded; IPILib does not give its object
     interface, event_set, player, played = 0, False, "none", 0      # player: "waits" for the ring's event, "reads", "failed", "none"
     shared = {"UI_FUNCDB_SHAREDINFO_MEMORY": SHARED, "UI_FUNCDB_QUEUE_FUNCTION_07": SHARED + 0x8000, "DIPOQUEUEMEM": SHARED + 0x20000}
     LISTED, QUEUE, DATA = SHARED + 4, SHARED + 0x8000, SHARED + 0x20000
@@ -1615,11 +1615,22 @@ def foreign():
     Car.put(Car.CLIENT + 0x160, *Car.UNIT); check("then the size is set", until(lambda: now_is("car", "size") == (1, 2), 2000) and picture_size() == Car.OURS, (props, picture_size()))
 
 
+def numb():
+    def once_more(): place(3); advance(1500); place(4); until(lambda: props["live"] == 2, 5000); advance(300); return tap()
+    loads = lambda: Car.loads.count("IPILib.dll")
+    Car.missing = "IPILib.dll"; connected(); live(); advance(5000)
+    check("IPILib cannot be loaded: no taps, and it is tried once", not tap() and loads() == 1, (Car.touches, loads()))
+    Car.missing, Car.hides = None, True
+    for _ in range(2): check("then it does not give its object: that is made once, and the library loaded once more", not once_more() and loads() == 2, (Car.touches, loads()))
+    Car.hides = False
+    for _ in range(2): check("the time after that taps arrive, and from then on", once_more() and loads() == 2, (Car.touches, loads()))
+
+
 print("----", STORY)
 globals()[STORY]()
 broken = [hex(a) for a, n in sizes.items() if bytes(uc.mem_read(a + n, 16)) != b"\xA5" * 16]
 check("no write behind a block of memory", not broken, broken)
 errors = [x for x in the_log().splitlines() if "ERROR" in x or " there is no " in x]
 if VERBOSE: print(the_log())
-check("no errors in the log but those expected", STORY in ("web", "hurt", "lag", "late", "slow", "race", "race2", "nolist", "broken", "silent", "busy", "nothing", "gone", "stale", "other", "closed", "refused", "nokey", "notjoined", "finefails", "finesilent", "smoothfails", "smoothagain", "bothfail", "stops", "falls", "reverse_twice", "reverse_slow", "reverse_thrice", "camerafirst", "camerarace", "cameratwice", "covered", "taken_", "unseen", "coveredever", "coveredcall", "strange", "wish", "shut", "unread", "foreign") or not errors, errors)
+check("no errors in the log but those expected", STORY in ("web", "hurt", "lag", "late", "slow", "race", "race2", "nolist", "broken", "silent", "busy", "nothing", "gone", "stale", "other", "closed", "refused", "nokey", "notjoined", "finefails", "finesilent", "smoothfails", "smoothagain", "bothfail", "stops", "falls", "reverse_twice", "reverse_slow", "reverse_thrice", "camerafirst", "camerarace", "cameratwice", "covered", "taken_", "unseen", "coveredever", "coveredcall", "strange", "wish", "shut", "unread", "foreign", "numb") or not errors, errors)
 sys.exit(1 if fails else 0)

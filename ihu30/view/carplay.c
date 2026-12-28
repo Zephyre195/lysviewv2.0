@@ -897,13 +897,15 @@ typedef struct { u32 finger, time, down, x, y; } touch;
 static int (*finger_call(void))(BYTE, const u32 *, u32)
 {
   static u32 room[512];                                /* 0x600 bytes are enough for it */
-  HANDLE ipi = dll_load("IPILib.dll");
+  static int made;
+  static HANDLE ipi;
+  if (!ipi) ipi = dll_load("IPILib.dll");
   void *(*have)(void) = dll_function(ipi, "?GetInstance@IPI_ExternalInterface@@KAPAV1@XZ");
   void (*make)(void *) = dll_function(ipi, "??_FIPI_ExternalInterface@@QAAXXZ");
   int (*name)(BYTE, const u32 *, u32) = dll_function(ipi, "?NotifyTouchEvent@IPI_DiPO@@SA?AW4IPI_RESULT@@EPAKK@Z");
   if (!have || !make || !name) return 0;
   log_sync();
-  if (!have()) make(room);
+  if (!have() && !made) { made = 1; make(room); }
   LOG("[touch] IPILib's object: %x", (u32)have());
   return have() ? name : 0;
 }
@@ -926,7 +928,8 @@ static DWORD fingers(void *unused)
   for (;; Sleep(carplay_live == LIVE_YES ? 8 : 200)) {
     u32 k[4] = { 0 }, thread, now = GetTickCount();
     int n = 0, i, from = -1;
-    if (carplay_live == LIVE_YES && !tried++) name_finger = finger_call();
+    if (carplay_live <= LIVE_NO) tried = 0;
+    if (carplay_live == LIVE_YES && !name_finger && !tried) { tried = 1; name_finger = finger_call(); }
     if (carplay_live != LIVE_YES || !name_finger) { waits = 0; done = presses; continue; }
     int pressed = done != presses;
     thread = word(is.input + 8);
