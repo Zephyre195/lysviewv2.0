@@ -543,10 +543,24 @@ OURS hr m_flushed(void *s) { (void)s; return ON(16)); }
 OURS hr m_noalloc(void *s, void **o) { (void)s; if (!o) return E_PTR; *o = 0; return E_NOALLOC; }
 OURS hr m_alloc(void *s, void *a, u32 b) { (void)s; hr r = M(mid.to_mem, 4, void *, u32)(mid.to_mem, a, b); LOG("[graph] the renderer and the decoder's memory: %x", (unsigned)r); return r; }
 OURS hr m_wants(void *s, void *a) { (void)s; return M(mid.to_mem, 5, void *)(mid.to_mem, a); }
-/* Far behind, as after a slow opening: only some pictures are drawn, so that the decoder catches up. Not none: carplay.c and watch() would
- * take that for a decoder that gives nothing. */
-enum { BEHIND = 3, BEHIND_DRAWN = 15 };
-static int skipped(void) { return whole > BEHIND && I.decoded % BEHIND_DRAWN != 1; }
+/* Behind, and for longer than LASTS_MS or by TOO_MANY, which pictures that merely come together are not: they are left out for as long as drawing one takes, times how
+ * many wait, so that the decoder gets the time. If more and more wait all the same, only one of BEHIND_DRAWN is drawn until it has caught up, or until a
+ * second of that has not helped: then again once AGAIN_MORE more wait. Never fewer: carplay.c and watch() would take that for a decoder that gives nothing. */
+enum { BEHIND = 3, FAR_BEHIND = 10, BEHIND_DRAWN = 15, TRY_MS = 1000, TRY_FEWER = 5, AGAIN_MORE = 30, LASTS_MS = 200, TOO_MANY = 30 };
+static struct { u32 took, at, number, limit, tried, waited, since; int behind, catching; } pace;
+static int skipped(void)
+{
+  u32 t = GetTickCount(), waits = whole;
+  if (waits <= BEHIND) { pace.behind = pace.catching = 0; pace.limit = FAR_BEHIND; return 0; }
+  if (!pace.behind) { pace.behind = 1; pace.since = t; }
+  if (t - pace.since < LASTS_MS && waits < TOO_MANY) return 0;
+  if (!pace.catching && waits > pace.limit) { pace.catching = 1; pace.tried = t; pace.waited = waits; }
+  else if (pace.catching && t - pace.tried > TRY_MS) {
+    if (waits + TRY_FEWER > pace.waited) { pace.catching = 0; pace.limit = waits + AGAIN_MORE; }
+    pace.tried = t; pace.waited = waits;
+  }
+  return I.drawn && I.decoded - pace.number < BEHIND_DRAWN && (pace.catching || t - pace.at < pace.took * waits);
+}
 static volatile int inside;                            /* the decoder is giving us a picture */
 static hr give_on(void *sample);
 OURS hr m_picture(void *s, void *sample)
@@ -568,7 +582,9 @@ static hr give_on(void *sample)
   if (moved && (I.bytes != 4 || M(sample, 3, u8 **)(sample, &d) < 0 || !d || ((u32)d & 3))) { fail("the decoder's picture is not an address", 0); return 0; }
   if (skipped()) return 0;
   if (moved) *(u32 *)d += (u32)P.from;
+  u32 t = GetTickCount();
   hr r = M(mid.to_mem, 6, void *)(mid.to_mem, sample);
+  pace.at = GetTickCount(); pace.took = pace.at - t; pace.number = I.decoded;
   if (moved) *(u32 *)d -= (u32)P.from;
   if (!r) { if (!I.drawn++) LOG("[graph] the renderer has taken the first picture"); I.fails = 0; if (gate && state == G30_READY) state = G30_PICTURE; }
   else { if (!I.fails) LOGE("[graph] the renderer refuses a picture: %x", (unsigned)r); if (ADD(I.fails, 1) >= 30) fail("the renderer does not take the pictures", r); }
@@ -956,7 +972,7 @@ int graph30_open(int w, int h, int from, int wide, int pw, int ph)
   P.w = w; P.h = h; P.from = from; P.pw = pw; P.ph = ph;
   P.told = odd(w) && tell_true != w ? TOLD_WIDTH : w;
   shape(wide);
-  memset(&I, 0, sizeof I); I.sw = cfg_w; I.sh = cfg_h;
+  memset(&I, 0, sizeof I); memset(&pace, 0, sizeof pace); pace.limit = FAR_BEHIND; I.sw = cfg_w; I.sh = cfg_h;
   tables();
   gate = lit = quit = started = 0; busy = 0; away = 0; aside = 0; waits = -2; key_since = key_asked = key_asks = 0;
   if (!take(qm, 100)) { fail("the queue is held", 0); ReleaseMutex(cm); return 0; }

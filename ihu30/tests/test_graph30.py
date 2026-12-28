@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T, OUT = os.path.join(HERE, "tests"), os.path.join(os.path.dirname(HERE), "build", "ihu30", "host")
 SOURCE = os.path.join(T, "graph30_test.c")
 MOST_SECONDS = 60
+PARTS = [], ["at-60"]
 FLAGS = ["-O1", "-w", "-I" + os.path.join(T, "host30")]
 CC = [sys.executable, "-m", "ziglang", "cc"]
 LINUX = {"x86": "x86-linux-musl", "thumb": "thumb-linux-musleabihf"}
@@ -29,6 +30,11 @@ def build(name, target, *more):
 
 
 def run(command, stop=lambda: None):
+    done = [run_part(command + part, stop) for part in PARTS]
+    return int(any(bad for bad, _ in done)), "\n".join(text for _, text in done)
+
+
+def run_part(command, stop):
     ran = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
         text = ran.communicate(timeout=MOST_SECONDS)[0]
