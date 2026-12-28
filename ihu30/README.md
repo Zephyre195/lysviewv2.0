@@ -1,8 +1,8 @@
 # Lysview for the IHU 3.0
 
 <p align="center">
-  <a href="https://paypal.me/Zephyre195"><img src="../art/donate.svg" width="860" alt="Enjoying Lysview? Help keep it on the road. Donate with PayPal"></a><br>
-  <sub>Lysview is free. A donation by PayPal is optional and does not buy features, support or early access.</sub>
+  <a href="https://paypal.me/Zephyre195"><img src="../art/donate.svg" width="860" alt="Enjoying Lysview? Help fund new features and bug fixes. Donate with PayPal"></a><br>
+  <sub><b>Your donation helps the development of new features and bug fixes.</b><br>Lysview is free for everyone. Donating is optional, and does not buy a particular feature, support or early access.</sub>
 </p>
 
 CarPlay in full view on the older head unit, the **IHU 3.0**: 748 × 856 pixels instead of the car's own 748 × 480. Beside it a home screen with a

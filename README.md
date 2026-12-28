@@ -1,8 +1,8 @@
 # Lysview
 
 <p align="center">
-  <a href="https://paypal.me/Zephyre195"><img src="art/donate.svg" width="860" alt="Enjoying Lysview? Help keep it on the road. Donate with PayPal"></a><br>
-  <sub>Lysview is free. A donation by PayPal is optional and does not buy features, support or early access.</sub>
+  <a href="https://paypal.me/Zephyre195"><img src="art/donate.svg" width="860" alt="Enjoying Lysview? Help fund new features and bug fixes. Donate with PayPal"></a><br>
+  <sub><b>Your donation helps the development of new features and bug fixes.</b><br>Lysview is free for everyone. Donating is optional, and does not buy a particular feature, support or early access.</sub>
 </p>
 
 A dashboard for Volvo SPA Sensus head units that opens **CarPlay** and **Android Auto in full view**: 748 × 856 pixels
