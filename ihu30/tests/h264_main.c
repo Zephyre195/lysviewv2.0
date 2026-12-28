@@ -1,6 +1,6 @@
 /* h264_main.c - ihu30/h264 on this PC, with real threads: test_h264.py gives it a video, and the checksums say whether every picture is right.
  * h264_main FILE WORKERS HOW N: with picture N, HOW = cut: it is cut short, gone: it is not there, alone: the settings come once more before it, on their own;
- * stop: the decoder stops in the middle of it, the first time; time: the pictures are not looked at; none */
+ * stop: the decoder stops in the middle of it, the first time; late: its worker is held until the decoder was closed and could not be opened again; time: the pictures are not looked at; none */
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,15 +32,19 @@ int h264_thread(void (*fn)(int), int k)
   return !pthread_detach(t);            /* the interface has no join: a worker is let go when it stops */
 }
 void h264_abort(void);
-static int stop_at = -1, allocs;
-void *ihu_alloc(size_t n) { if (is_worker && __atomic_fetch_add(&allocs, 1, __ATOMIC_RELAXED) == stop_at) h264_abort(); return calloc(1, n); }
-void ihu_free(void *p) { free(p); }
+static int stop_at = -1, allocs, blocks;
+void *ihu_alloc(size_t n) { if (is_worker && __atomic_fetch_add(&allocs, 1, __ATOMIC_RELAXED) == stop_at) h264_abort(); __atomic_fetch_add(&blocks, 1, __ATOMIC_RELAXED); return calloc(1, n); }
+void ihu_free(void *p) { __atomic_fetch_sub(&blocks, 1, __ATOMIC_RELAXED); free(p); }
 
-static int only_time; static h264_picture held[H264_WORKERS], on;
+static int only_time, late_at = -1; static h264_picture held[H264_WORKERS], on;
 static unsigned char *kept[H264_WORKERS]; static size_t kept_n; static unsigned next;
 int h264_got(const h264_picture *p, unsigned tag, int k)
 {
   if (only_time) { h264_hold(p); held[k] = *p; return k; }      /* as view/video.c does it */
+  if ((int)(tag >> 2) == __atomic_load_n(&late_at, __ATOMIC_RELAXED)) {
+    h264_hold(p); on = *p;
+    while (__atomic_load_n(&late_at, __ATOMIC_ACQUIRE) >= 0) h264_nap(1);
+  }
   size_t n = (size_t)p->w * p->h * 3 / 2; unsigned char *o = kept[k] = realloc(kept[k], n);
   __atomic_store_n(&kept_n, n, __ATOMIC_RELAXED);
   for (int y = 0; y < p->h; y++, o += p->w) memcpy(o, p->y + y * p->y_row, p->w);
@@ -77,6 +81,9 @@ static int pools(void)
   printf("%s, %u bytes left\n", twice ? "one table for two" : "each its own", h264_used); return twice || h264_used;
 }
 
+static int ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (int)(t.tv_sec * 1000 + t.tv_nsec / 1000000); }
+static void look_at_held(void) { static volatile unsigned sum; for (int i = 0; i < on.y_row * on.h; i++) sum += on.y[i]; }
+
 int main(int n, char **a)
 {
   if (!strcmp(a[1], "pool")) return pools();
@@ -84,8 +91,11 @@ int main(int n, char **a)
   int cut = !strcmp(a[3], "cut"), gone = !strcmp(a[3], "gone"), alone = !strcmp(a[3], "alone");
   if (!strcmp(a[3], "stop")) stop_at = at * 9;
   only_time = !strcmp(a[3], "time");
+  int late = !strcmp(a[3], "late"), count = atoi(a[2]);
+  if (late) late_at = at;
   for (int turn = 0; turn < 2; turn++) {                /* closed in the middle and opened again */
-    if (!h264_open(atoi(a[2]))) return 2;
+    for (int began = ms(); !h264_open(count); h264_nap(1)) if (!late || !turn || ms() - began > 20000) return 2;
+    if (late && turn) { look_at_held(); h264_release(&on); }
     next = 0;
     int from = 0, picture = 0, slice = 0, key = 0;
     unsigned tag = 0;
@@ -103,11 +113,20 @@ int main(int n, char **a)
         int ok = h264_give(copy, len, tag++ << 2 | 2 | key); free(copy);
         if (!ok) { printf("dead\n"); break; }
         from = i; slice = 0;
+        if (late && !turn && picture == at + count) break;      /* every worker has one, and the next would wait for the one that is held */
       }
       if (start && ((d[i + 3] & 31) == 5 || (d[i + 3] & 31) == 1)) { slice = 1; key = (d[i + 3] & 31) == 5; if (!settings) settings = i; }
     }
-    if (!h264_close()) return 3;
-    if (on.of) { static volatile unsigned sum; for (int i = 0; i < on.y_row * on.h; i++) sum += on.y[i]; }      /* still on the screen when there is no decoder any more */
+    int closed = h264_close();
+    if (late && !turn) {
+      int began = ms(), opened = h264_open(count);
+      printf("held: closed %d, opened %d, %s\n", closed, opened, ms() - began < 1000 ? "at once" : "after a wait");
+      __atomic_store_n(&late_at, -1, __ATOMIC_RELEASE);
+      continue;
+    }
+    if (!closed) return 3;
+    if (h264_used || __atomic_load_n(&blocks, __ATOMIC_RELAXED) != !!on.of) return 4;
+    if (on.of) look_at_held();      /* still on the screen when there is no decoder any more */
   }
   printf("most memory %u\n", h264_most);
   return 0;

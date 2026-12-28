@@ -815,7 +815,8 @@ static int make_ctx(worker *w, int n)
 /* ---- the program's side: open, give, close ---- */
 int h264_open(int n)
 {
-  if (workers || hung || n < 1 || n > H264_WORKERS) return 0;
+  if (hung && !h264_close()) return 0;
+  if (workers || n < 1 || n > H264_WORKERS) return 0;
   if (!made) {
     for (int k = 0; k < H264_WORKERS; k++) for (int e = 0; e < EVS; e++) ws[k].ev[e] = h264_event();
     made = 1;
@@ -861,8 +862,8 @@ int h264_give(const unsigned char *p, int n, unsigned tag)
 
 int h264_dead(void) { return dead_now(); }
 
-/* the pictures given are decoded and come out first; then the decoders are closed. A worker that is not done in about 5 s means the
- * decoder can never be opened again: long enough for one that others keep from its processor. The workers stay, waiting for the next open. */
+/* the pictures given are decoded and come out first; then the decoders are closed. A worker that is not done in about 5 s leaves
+ * the decoder half closed: everything it may still use stays, and the next open or close looks once more, without waiting. The workers stay, waiting for the next open. */
 int h264_close(void)
 {
   if (!workers) return 1;
@@ -871,10 +872,11 @@ int h264_close(void)
     for (int i = 0; ; i++) {
       lock(); int idle = w->idle; unlock();
       if (idle) break;
-      if (i > 500) { lock(); hung = 1; unlock(); return 0; }
+      if (hung || i > 500) { hung = 1; return 0; }
       h264_wait(w->ev[EV_SLOT], 10);
     }
   }
+  hung = 0;
   for (int k = 0; k < workers; k++) {
     worker *w = &ws[k];
     if (w->ctx && !dead) ff_h264_decoder.close(w->ctx);   /* an aborted decoder is left as it is: its state is not consistent */
