@@ -15,10 +15,10 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "chosen", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "web", "nosite", "replug", "handed", "nolist", "shut", "unread"]
+STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "chosen", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "web", "nosite", "replug", "handed", "nolist", "shut", "unread", "odd", "foreign"]
 STORIES += [s + "@3.0" for s in STORIES] + ["soft@3.0", "hurt@3.0", "lag@3.0", "late@3.0", "slow", "slow@3.0", "race", "race@3.0", "race2@3.0", "reverse@3.0", "reverse_call@3.0", "reverse_short@3.0", "reverse_twice@3.0", "reverse_end@3.0", "keeps", "keeps@3.0"]              # the same with the other known unit, and its own: no decoder library
 STORIES += [s + "@hw" for s in ("plane", "small", "menu", "jam", "playerless", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "web", "replug", "handed", "nolist",
-                                "late", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "notjoined", "stops", "falls", "nokey", "opening", "fine", "finefails", "finesilent", "smoothfails", "smoothagain", "bothfail", "smooth", "fineend", "smoothend", "chosen", "taken_", "unseen", "coveredever", "coveredcall", "reverse", "reverse_call", "reverse_short", "reverse_twice", "reverse_end", "reverse_slow", "reverse_thrice", "reverse_given", "reverse_lost", "away", "strange", "wish", "shut", "unread")]      # a 3.0 whose own filters show the picture
+                                "late", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "notjoined", "stops", "falls", "nokey", "opening", "fine", "finefails", "finesilent", "smoothfails", "smoothagain", "bothfail", "smooth", "fineend", "smoothend", "chosen", "taken_", "unseen", "coveredever", "coveredcall", "reverse", "reverse_call", "reverse_short", "reverse_twice", "reverse_end", "reverse_slow", "reverse_thrice", "reverse_given", "reverse_lost", "away", "strange", "wish", "shut", "unread", "odd", "foreign")]      # a 3.0 whose own filters show the picture
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES:
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
@@ -1591,11 +1591,35 @@ def shut(): out_of_reach("shut")
 def unread(): out_of_reach("unread")
 
 
+def odd():
+    zeros = lambda: Car.put(Car.CLIENT + 0x160, *[0] * 6)
+    start(before=lambda: (Car.connect(), zeros())); place(4); press(2, 1); advance(500)
+    check("the settings are zeros for four seconds: nothing is written, and the page does not give up", not Car.written and not Car.says and props["car"] > 0, (props, Car.written))
+    Car.put(Car.CLIENT + 0x160, *Car.UNIT)
+    check("then the size is set for the next iPhone, and this one's picture comes", until(lambda: now_is("car", "size", "live") == (2, 1, 2), 6000) and told() == Car.OURS[:4], (props, told()))
+    Car.unplug(); advance(1500); Car.connect()
+    check("the next one has the full size", until(lambda: now_is("size", "live", "pictureHeight") == (2, 2, 856), 6000), props)
+    advance(300); check("and taps arrive", tap(), Car.touches)
+    for _ in range(3): zeros(); press(1, 1); advance(3000); Car.put(Car.CLIENT + 0x160, *Car.OURS); advance(500)
+    check("three seconds, three times over, are not nine", now_is("car", "size", "live") == (2, 2, 2), props)
+
+
+def foreign():
+    start(before=lambda: (Car.connect(), Car.put(Car.CLIENT + 0x160, 800, 480, 154, 86, 8, 60))); place(4); press(2, 1); advance(4000)
+    check("settings of another kind that stay: said, after five seconds", now_is("car", "size", "live") == (-1, 0, 0), props)
+    press(1, 1); advance(20000)
+    check("and nothing is ever written", not Car.written and not Car.says and picture_size() == (800, 480, 154, 86, 8, 60), (Car.written, Car.says))
+    Car.lives = False; running.remove("DiPO.exe"); advance(3000); Car.lives = True; running.insert(2, "DiPO.exe"); Car.begin(); Car.put(Car.CLIENT + 0x160, *[0] * 6)
+    check("DiPO.exe has ended and is back: it is looked at anew", until(lambda: props["car"] == 1, 5000), props)
+    press(1, 1); advance(3000); check("and has five seconds again", props["car"] == 1 and not Car.written, (props, Car.written))
+    Car.put(Car.CLIENT + 0x160, *Car.UNIT); check("then the size is set", until(lambda: now_is("car", "size") == (1, 2), 2000) and picture_size() == Car.OURS, (props, picture_size()))
+
+
 print("----", STORY)
 globals()[STORY]()
 broken = [hex(a) for a, n in sizes.items() if bytes(uc.mem_read(a + n, 16)) != b"\xA5" * 16]
 check("no write behind a block of memory", not broken, broken)
 errors = [x for x in the_log().splitlines() if "ERROR" in x or " there is no " in x]
 if VERBOSE: print(the_log())
-check("no errors in the log but those expected", STORY in ("web", "hurt", "lag", "late", "slow", "race", "race2", "nolist", "broken", "silent", "busy", "nothing", "gone", "stale", "other", "closed", "refused", "nokey", "notjoined", "finefails", "finesilent", "smoothfails", "smoothagain", "bothfail", "stops", "falls", "reverse_twice", "reverse_slow", "reverse_thrice", "camerafirst", "camerarace", "cameratwice", "covered", "taken_", "unseen", "coveredever", "coveredcall", "strange", "wish", "shut", "unread") or not errors, errors)
+check("no errors in the log but those expected", STORY in ("web", "hurt", "lag", "late", "slow", "race", "race2", "nolist", "broken", "silent", "busy", "nothing", "gone", "stale", "other", "closed", "refused", "nokey", "notjoined", "finefails", "finesilent", "smoothfails", "smoothagain", "bothfail", "stops", "falls", "reverse_twice", "reverse_slow", "reverse_thrice", "camerafirst", "camerarace", "cameratwice", "covered", "taken_", "unseen", "coveredever", "coveredcall", "strange", "wish", "shut", "unread", "foreign") or not errors, errors)
 sys.exit(1 if fails else 0)

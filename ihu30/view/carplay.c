@@ -334,19 +334,25 @@ static int set_told(int ours)
   return poke(is.told + 0x18, to, 16) && poke_word(is.told + 0x10, to[5]);
 }
 
+enum { WRONG_MS = 5000 };
+static u32 wrong_since;
+static int refused;                                    /* then the page says that it is out of reach */
+
 static int sizes(void)                                 /* does what the page has asked for; gives carplay_size, or -1: out of reach */
 {
   u32 v[6], t[4];
   int wish = new_size, alone = is.session <= 1 || !is.told;      /* no iPhone, or none has been told a size yet, though the first may be connecting */
-  if (!is.settings || !peek(is.settings, v, sizeof v)) return 0;
+  if (!is.settings || !peek(is.settings, v, sizeof v)) { wrong_since = 0; return 0; }
   if (unit->dll && is.told && peek(is.told + 0x18, t, sizeof t) && size_in(t, 4) < 0) {      /* a 3.0 has not written there yet: it may be anything */
     static u32 unknown;
     if (unknown != is.told) { unknown = is.told; LOGE("[car] what iPhones are told is not a size we know, left alone: %x: %x %x %x %x", is.told, t[0], t[1], t[2], t[3]); }
     return size_in(v, 6) > 0 ? 3 : 0;                  /* what is wished for stays so, until it has been written */
   }
   int has = size_in(v, 6), next = is.told && peek(is.told + 0x18, t, sizeof t) ? size_in(t, 4) : has;      /* this iPhone, the next one */
-  if (has < 0 || next < 0) {
-    if (!wish) return 0;
+  if (has >= 0 && next >= 0) wrong_since = 0;
+  else {
+    if (!wrong_since) wrong_since = GetTickCount() | 1;
+    if (!wish || (int)(GetTickCount() - wrong_since) < WRONG_MS) return 0;
     LOGE("[car] not the size that was expected, left alone: %ux%u, %ux%u mm, %x, %u a second; next %d", v[0], v[1], v[2], v[3], v[4], v[5], next);
     return -1;
   }
@@ -382,12 +388,12 @@ static int look(void)                                  /* 0: DiPO.exe is not the
   if (told[0] != is.session || told[1] != is.status || told[2] != is.owner || told[3] != is.stream)
     LOG("[car] iPhone %u, on the screen %u, owner %u, stream %u", told[0] = is.session, told[1] = is.status, told[2] = is.owner, told[3] = is.stream);
   int phone = is.session == 3 || is.session == 4;
-  static int refused;                                  /* then the page says that it is out of reach */
   int size = refused ? 0 : sizes();
   if (size < 0) refused = 1;
   if (refused) size = new_size = 0;
   carplay_size = size;
-  carplay_link = refused ? LINK_CLOSED : phone ? LINK_PHONE : LINK_READY;
+  int not_yet = wrong_since && new_size && carplay_live <= LIVE_NO;
+  carplay_link = refused ? LINK_CLOSED : phone && !not_yet ? LINK_PHONE : LINK_READY;
   return 1;
 }
 
@@ -809,7 +815,7 @@ static DWORD worker(void *unused)
       }
       if (!look()) {
         LOGE("[car] DiPO.exe has ended");
-        calls = 0; taken = 0; lent = 0; ready = 0; area_was[2] = 0; player_gets = ALL; carplay_link = LINK_NONE; carplay_size = 0;      /* its handle stays open: the other thread may be using it */
+        calls = 0; taken = 0; lent = 0; ready = 0; refused = 0; wrong_since = 0; area_was[2] = 0; player_gets = ALL; carplay_link = LINK_NONE; carplay_size = 0;      /* its handle stays open: the other thread may be using it */
         if (state) { state = 0; end_live(LIVE_NO); }
         continue;
       }
