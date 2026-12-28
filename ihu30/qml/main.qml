@@ -26,7 +26,7 @@ Item {
     property int choice: 0                        // 1: an IHU 3.0, which has a decoder of its own for it
     property int rate: 0                          // of the last CarPlay: pictures in ten seconds, and ms that each took; 0: not known
     property int took: 0
-    property int photo: 0                         // 1: data/car.png is the owner's own picture of the car
+    property int photo: 0                         // 1: data/car.png is the owner's own picture of the car; 0 and 1 again: there is a new one
     property int webState: 0                      // the browser's, see Browser.qml
     property int webProgress: 0
     property int webTyping: 0
@@ -86,19 +86,39 @@ Item {
                 objectName: "homePage"
                 anchors.fill: parent
                 visible: plane.full && plane.page === "home"
-                Image { objectName: "carPicture"; width: parent.width; height: 490; y: 76; source: "car.png"; visible: ownPicture.status !== Image.Ready }
+                Image { objectName: "carPicture"; width: parent.width; height: 490; y: 76; source: "car.png"; visible: !own.shown }
                 Item {                                  // any picture: a wide one is seen whole, of a tall one the middle; it fades into the page above and below
+                    id: own
+                    property Item shown: null           // of the two Images the one that is seen, until the other has read a new picture
+                    property real shownHeight: shown ? shown.height : 0
+                    property int photo: plane.photo
                     y: 76; width: parent.width; height: 490; clip: true
-                    visible: ownPicture.status === Image.Ready
-                    Image {
-                        id: ownPicture
-                        objectName: "ownPicture"
-                        anchors.fill: parent; cache: false; sourceSize.width: 748
-                        source: plane.photo ? "../../data/car.png" : ""
-                        fillMode: implicitWidth * height > implicitHeight * width ? Image.PreserveAspectFit : Image.PreserveAspectCrop
+                    visible: shown !== null
+                    onPhotoChanged: {
+                        if (!photo) return;
+                        var next = pictures.itemAt(shown && shown === pictures.itemAt(0) ? 1 : 0);
+                        next.source = ""; next.source = Qt.resolvedUrl("../../data/car.png");
                     }
-                    Rectangle { y: Math.max(0, (490 - ownPicture.paintedHeight) / 2) - 1; width: parent.width; height: 60; gradient: Gradient { GradientStop { position: 0; color: T.surface } GradientStop { position: 1; color: T.surface0 } } }
-                    Rectangle { y: Math.min(490, (490 + ownPicture.paintedHeight) / 2) - 59; width: parent.width; height: 60; gradient: Gradient { GradientStop { position: 0; color: T.surface0 } GradientStop { position: 1; color: T.surface } } }
+                    Repeater {
+                        id: pictures
+                        model: 2
+                        Image {
+                            id: one
+                            objectName: visible ? "ownPicture" : ""
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width; height: implicitWidth ? width * implicitHeight / implicitWidth : 0
+                            cache: false; asynchronous: true; sourceSize.width: 748
+                            visible: own.shown === one
+                            onStatusChanged: {
+                                if (status !== Image.Ready && status !== Image.Error) return;
+                                var old = own.shown;
+                                own.shown = status === Image.Ready ? one : null;
+                                if (old) old.source = "";
+                            }
+                        }
+                    }
+                    Rectangle { y: Math.max(0, (490 - own.shownHeight) / 2) - 1; width: parent.width; height: 60; gradient: Gradient { GradientStop { position: 0; color: T.surface } GradientStop { position: 1; color: T.surface0 } } }
+                    Rectangle { y: Math.min(490, (490 + own.shownHeight) / 2) - 59; width: parent.width; height: 60; gradient: Gradient { GradientStop { position: 0; color: T.surface0 } GradientStop { position: 1; color: T.surface } } }
                 }
                 Text { objectName: "homeClock"; x: 24; y: 24; text: Qt.formatTime(plane.now, "hh:mm"); color: T.text; font.pixelSize: 44 }
                 Row {

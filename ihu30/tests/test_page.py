@@ -161,11 +161,24 @@ check("before the first CarPlay there is nothing to tell", "15 seconds" in part(
 tap("settingsBack"); look("home, after CarPlay"); check("the home screen too", part("homePage").isVisible() and part("rateNumber").property("text") == "20")
 # ---- the owner's picture of the car, from a stick ----
 mine = os.path.join(os.path.dirname(PKG), "data", "car.png"); os.makedirs(os.path.dirname(mine), exist_ok=True)
-def picture(w, h, name):
-    p = QImage(w, h, QImage.Format_RGB32); p.fill(0xFF3A5A7A); p.save(mine); tell(photo=0); tell(photo=1); look(name)
-    return part("ownPicture").property("paintedWidth"), part("ownPicture").property("paintedHeight"), part("carPicture").isVisible()
-check("a wide one is seen whole", picture(1600, 800, "own car, wide") == (748, 374, False)); w, h, other = picture(900, 1900, "own car, tall"); check("of a tall one the middle", w == 748 and h > 490 and not other, (w, h, other))
-open(mine, "wb").write(b"no picture"); said = len(warnings); tell(photo=0); tell(photo=1); check("one that cannot be read leaves the car that came with the app", part("carPicture").isVisible()); del warnings[said:]
+def car():
+    """the size of the owner's picture, or that the app's own is seen, or None: an empty place"""
+    own = part("ownPicture")
+    return (own.property("paintedWidth"), own.property("paintedHeight")) if own and own.isVisible() and own.property("paintedWidth") > 0 else "the app's" if part("carPicture").isVisible() else None
+def new_picture():
+    """what is seen from the moment the page is told until the picture has been read"""
+    root.setProperty("photo", 0); root.setProperty("photo", 1); seen = [car()]
+    for _ in range(500):
+        QTest.qWait(10 if len(seen) < 2 else 60); now = car()
+        if now != seen[-1]: seen.append(now)
+        elif len(seen) > 1: break
+    return seen
+def picture(w, h):
+    p = QImage(w, h, QImage.Format_RGB32); p.fill(0xFF3A5A7A); p.save(mine); return new_picture()
+seen = picture(1600, 800); look("own car, wide"); check("the app's car is there until the owner's has been read, and a wide one is seen whole", seen == ["the app's", (748, 374)], seen)
+seen = picture(900, 1900); look("own car, tall"); check("the old one stays until the new one has been read, and of a tall one the middle is seen", len(seen) == 2 and seen[0] == (748, 374) and seen[1][0] == 748 and seen[1][1] > 490, seen)
+seen = picture(1600, 800); check("and once more", len(seen) == 2 and seen[0][1] > 490 and seen[1] == (748, 374), seen)
+open(mine, "wb").write(b"no picture"); said = len(warnings); seen = new_picture(); check("one that cannot be read leaves the car that came with the app", seen == [(748, 374), "the app's"], seen); del warnings[said:]
 os.remove(mine); tell(photo=0)
 tap("rateTile"); check("which leads to the settings", part("settingsPage").isVisible()); tap("settingsBack"); tell(rate=0, took=0); commands.clear()
 
