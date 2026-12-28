@@ -77,6 +77,9 @@ static int poke(u32 at, const void *from, u32 n)
   return 0;
 }
 static int poke_word(u32 at, u32 v) { return poke(at, &v, 4); }
+int dipo_peek(u32 at, void *to, u32 n) { return peek(at, to, n); }
+int dipo_poke(u32 at, const void *from, u32 n) { return poke(at, from, n); }
+HANDLE dipo_process(void) { return dipo; }
 
 typedef struct { DWORD size, usage, id, heap, module, threads, parent; LONG priority; DWORD flags; wchar_t exe[260]; DWORD base, key; } process_entry;
 
@@ -761,6 +764,8 @@ static DWORD worker(void *unused)
     if (ending) {                                      /* the unit's own CarPlay page comes next, perhaps: it needs the unit's size */
       if (ready) put_back();
       if (state) end_live(LIVE_NO);                    /* before the program may end: a call to DiPO.exe that is left half done stops it for good */
+      if (ready && unit->dll && !look()) map_gone();   /* there is nothing left to wait for */
+      map_end();
       ending = 2;
       return 0;
     }
@@ -786,6 +791,7 @@ static DWORD worker(void *unused)
       }
       if (!look()) {
         LOGE("[car] DiPO.exe has ended");
+        map_gone();
         calls = 0; taken = 0; lent = 0; ready = 0; area_was[2] = 0; player_gets = ALL; carplay_link = LINK_NONE; carplay_size = 0;      /* its handle stays open: the other thread may be using it */
         if (state) { state = 0; end_live(LIVE_NO); }
         continue;
@@ -793,6 +799,7 @@ static DWORD worker(void *unused)
       if (state && lent_look()) { changed = GetTickCount(); continue; }
     }
     if (!ready) continue;
+    if (unit->dll) map_beat(now, unit->dll, is.session);
     static int opened;
     if (!opened && carplay_link == LINK_PHONE) { opened = 1; open_ring(); }
     if (!state) {

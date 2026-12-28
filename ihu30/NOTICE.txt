@@ -25,6 +25,11 @@ That a stream 748 wide needs a decoder that is told 960 was found by sls13n (Ope
 How the unit's own CarPlay page is kept away after the reversing camera or a call (ihu30/view/carplay.c, lent_look and unheard) is by nis057489, from
 Sensus-CarPlay-Core (https://github.com/nis057489/Sensus-CarPlay-Core, GNU General Public License version 2), changed for the IHU 3.0.
 
+The iPhone's map on the driver display (ihu30/view/map.c, inside.c, inside.h, convert.c) comes from Lysview 2 for the IHU 3.2, by Zephyre195, before 2.1.0
+(GNU General Public License version 2), changed for the IHU 3.0 by kaamo5.
+How a program can show a picture of its own there, by leading the display to its own memory, was worked out for the IHU 3.2 by aaayd and contributors, in
+Android Auto+. With thanks: ihu30/view/dim.c does the same on an IHU 3.0. It was written anew, from a description of what the unit's library and driver expect.
+
 No vehicle software, CarPlay implementation or Qt libraries are included.
 
 ca.pem is Mozilla's list of certificate authorities, as the Python package certifi has it: Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/.

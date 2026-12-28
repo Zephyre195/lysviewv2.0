@@ -113,7 +113,8 @@ def program30():
         tc.cxx_imports(libs, os.path.join(folder, "qt.imports"))
         name = os.path.basename(folder)
         c = [os.path.join(HERE, "ihu30", "tests", "fake_graph30.c") if FAKE and f.endswith("graph30.c") else f for f in sorted(glob.glob(folder + "/*.c"))]
-        exes.append(tc.link(exe, objects(name, tc.cc, flags, c + more) + objects(name + "-cpp", tc.cxx, flags + tc.cxxflags, sorted(glob.glob(folder + "/*.cpp"))) + rest, ["coredll", libs]))
+        neon = [f for f in c if f.endswith("convert.c")]
+        exes.append(tc.link(exe, objects(name, tc.cc, flags, [f for f in c if f not in neon] + more) + objects(name + "-neon", tc.cc, flags + ["-mfpu=neon"], neon) + objects(name + "-cpp", tc.cxx, flags + tc.cxxflags, sorted(glob.glob(folder + "/*.cpp"))) + rest, ["coredll", libs]))
     return exes
 
 

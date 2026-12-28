@@ -54,6 +54,25 @@ void carplay_full(int on);                             /* whether the app is in 
 void carplay_press(void);                              /* a finger has come down on the picture */
 void carplay_end(void);                                /* before the program ends: the unit's own size again */
 
+int dipo_peek(u32 at, void *to, u32 n);                /* DiPO.exe's memory; on carplay.c's thread only */
+int dipo_poke(u32 at, const void *from, u32 n);
+HANDLE dipo_process(void);
+
+/* ---- map.c: the iPhone's map on the driver display ---- */
+enum { MAP_FAILED = -2, MAP_OTHER, MAP_OFF, MAP_WAITS, MAP_TOLD, MAP_ASKED, MAP_SHOWS, MAP_USED_UP, MAP_LOST, MAP_NO_SCREEN, MAP_HELD };
+extern volatile int map_state;
+void map_set(int on);
+void map_beat(u32 now, u32 slot, u32 session);         /* these three on carplay.c's thread */
+void map_gone(void);
+void map_end(void);                                    /* can take five seconds */
+/* ---- dim.c: the driver display. On the map's thread only ---- */
+int dim_open(void);                                    /* 1: a picture of 640 x 480 can be shown. Nothing has changed yet */
+u32 *dim_begin(int *row, int *which);                  /* where the next one goes: blue, green, red, opaque; row: in dots; which of the two it is, 0 or 1: it is as it was left */
+int dim_end(void);                                     /* it is shown. 0: it cannot be, now or later: dim_close */
+void dim_close(void);                                  /* the car's own picture again */
+void dim_repair(void);                                 /* once at the start */
+void dim_crash(void);                                  /* the car's own picture, at once */
+
 void set_start_codes(u8 *p, u32 n);                    /* in place of each unit's length */
 /* ---- video.c ---- */
 extern volatile int video_failed;                      /* 1: the decoder cannot be had */
@@ -66,6 +85,9 @@ void video_stop(void);
 void video_beat(void);                                 /* often, with carplay_plane: counts what the filters have shown, and sees when they fail */
 extern volatile int video_opening;                     /* 1: the filters are being joined */
 void video_closed(void);
+/* ihu30/h264 is there once: for CarPlay itself, when the unit's filters cannot do it, or else for the map */
+int map_decoder(int open);                             /* the map's thread takes it, or gives it back. 0: it is not to be had */
+extern volatile int map_yields;                        /* 1: the map is to give it back */
 extern volatile int video_rate, video_took;            /* of the last 300: pictures in ten seconds, ms from in to out (0: the unit's decoder does it) */
 /* the newest picture; 0: none. Drawing thread only; it stays valid until the next call. */
 typedef struct { const u8 *y, *u, *v; int row, uv_row, w, h, fresh; } video_picture;      /* row, uv_row: bytes in a row, perhaps more than are seen. v 0: u has pairs of both */
