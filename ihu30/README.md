@@ -34,3 +34,5 @@ Lysview for the 3.0 keeps the logs of its last runs on the head unit. It copies 
 * `view/`, `web/` and `h264/` are for the 3.0 only. FFmpeg, the build tools and `stb` are shared with the other apps.
 
 Licence and credits: [NOTICE.txt](NOTICE.txt).
+
+Lysview is free. Optional donations: [PayPal](https://paypal.me/Zephyre195). They do not buy features or support.
