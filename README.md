@@ -1,6 +1,10 @@
 # Lysview
 
 <p align="center">
+  <a href="https://northdial.netlify.app"><img src="art/northdial-banner.webp" width="860" alt="Enjoying Lysview? Why not try Northdial? Fullscreen CarPlay for your Volvo and maps in your driver display. Installation help and ongoing support included. northdial.netlify.app"></a>
+</p>
+
+<p align="center">
   <a href="https://paypal.me/Zephyre195"><img src="art/donate.svg" width="860" alt="Enjoying Lysview? Help fund new features and bug fixes. Donate with PayPal"></a><br>
   <sub><b>Your donation helps the development of new features and bug fixes.</b><br>Lysview is free for everyone. Donating is optional, and does not buy a particular feature, support or early access.</sub>
 </p>
