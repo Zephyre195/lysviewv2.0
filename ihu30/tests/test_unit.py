@@ -19,6 +19,7 @@ STORIES = ["show", "small", "menu", "jam", "silent", "nothing", "gone", "stale",
 STORIES += [s + "@3.0" for s in STORIES] + ["soft@3.0", "hurt@3.0", "lag@3.0", "late@3.0", "slow", "slow@3.0", "race", "race@3.0", "race2@3.0", "reverse@3.0", "reverse_call@3.0", "reverse_short@3.0", "reverse_twice@3.0", "reverse_end@3.0", "keeps", "keeps@3.0"]              # the same with the other known unit, and its own: no decoder library
 STORIES += [s + "@hw" for s in ("plane", "heldup", "heldagain", "unasked", "small", "menu", "jam", "playerless", "silent", "nothing", "gone", "stale", "other", "closed", "refused", "back", "busy", "leave", "own", "faster", "clock", "swipes", "broken", "early", "again", "web", "replug", "handed", "nolist",
                                 "late", "slow", "race", "race2", "covered", "coveredlong", "camerastream", "camerarace", "cameratwice", "camerafirst", "notjoined", "stops", "falls", "nokey", "opening", "fine", "finefails", "finesilent", "smoothfails", "smoothagain", "bothfail", "smooth", "fineend", "smoothend", "chosen", "taken_", "unseen", "coveredever", "coveredcall", "reverse", "reverse_call", "reverse_short", "reverse_twice", "reverse_end", "reverse_slow", "reverse_thrice", "reverse_given", "reverse_lost", "away", "strange", "wish", "shut", "unread", "odd", "foreign", "numb", "orphaned", "justlate")]      # a 3.0 whose own filters show the picture
+STORIES += ["home"] + [s + unit for unit in ("@3.0", "@hw") for s in ("home", "home_camera", "home_call", "home_late", "home_back", "home_again", "home_end")]
 if len(sys.argv) < 2 or sys.argv[1] not in STORIES:
     with ThreadPoolExecutor(min(len(STORIES), os.cpu_count() or 1)) as pool:       # each story is a program of its own
         done = list(pool.map(lambda s: subprocess.run([sys.executable, __file__, s] + sys.argv[1:], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT), STORIES))
@@ -1100,6 +1101,72 @@ def reverse_end():
     Car.menu(0); advance(2000); end_it(); check("the app is closed during the camera", Car.get(Car.STATUS) == 0 and "exit 0" in the_log(), Car.get(Car.STATUS))
 
 
+def go_home():
+    press(2, 0); place(3)
+    check("Home: no picture or filters, and the page no longer says CarPlay is up", now_is("live", "pictureHeight") == (0, 0) and Plane.place is None and Plane.state == Plane.NONE, (props, Plane.state))
+
+
+def home():
+    connected(); live(); advance(2000); go_home(); advance(1000)
+    check("the car has the screen again", not Car.stream and Car.get(Car.STATUS) == Car.OTHER and Car.get(Car.SCREEN + 0x1C) == 0 and not Car.asked_menu, Car.says)
+    place(4); advance(1000); check("CarPlay waits for a tap", not Car.stream and props["live"] == 0, props)
+    live()
+
+
+def home_during(first):
+    connected(); live(); advance(2000)
+    for after in (Car.OTHER, 2, 3):
+        Plane.covered = HW; Car.menu(first); advance(1000); go_home(); advance(300 if after == 3 else 2000)
+        Plane.covered = False; Car.event(Car.call_ends); Car.menu(after); advance(3000)
+        check(f"the menu says {after}: neither CarPlay page comes up", not Car.asked_menu and not Car.stream and now_is("live", "pictureHeight") == (0, 0) and Plane.state == Plane.NONE, (Car.asked_menu, props))
+        check("the screen is the car's", Car.get(Car.SCREEN + 0x1C) == 0 and Car.get(Car.STATUS) == (Car.OTHER if after == 3 else after), Car.get(Car.STATUS))
+        place(4); live(); advance(300); check("touches arrive", tap(), Car.touches)
+
+
+def home_camera(): home_during(0)
+def home_call(): home_during(1)
+
+
+def home_late():
+    connected(); live(); advance(1455)
+    Car.busy = now + 125; Car.menu(0); advance(40); go_home(); advance(300)
+    check("DiPO.exe came to the camera's word after Home", Car.camera_known() and not Car.stream, Car.get(Car.STATUS))
+    Car.menu(3); advance(2000)
+    check("the car's own page stays away", not Car.asked_menu and not Car.stream and queue_free(), Car.asked_menu)
+
+
+def home_back():
+    connected(); live()
+    for wait in (1000, 0):
+        Car.menu(0); advance(1000); go_home(); advance(2000)
+        place(4); press(2, 1); advance(wait)
+        check("back in full view during the camera: no picture", Car.camera_known() and not Car.stream and props["live"] != 2 and Plane.state == Plane.NONE, props)
+        Car.menu(3); check("after the camera the picture comes by itself", until(lambda: props["live"] == 2, 6000) and not Car.asked_menu, props)
+
+
+def home_again():
+    connected(); live()
+    for i, word in enumerate((0, 1, 0)):
+        Car.menu(word)
+        if not i: advance(1000); go_home()
+        advance(1000); Car.menu(3); advance(1000)
+        check(f"after {word} the home screen stays", not Car.asked_menu and not Car.stream and props["live"] == 0 and Car.get(Car.STATUS) == Car.OTHER, (Car.asked_menu, Car.get(Car.STATUS)))
+    place(4); live()
+
+
+def queue_free(): return not held and not Car.locked and not Car.waits and not u32(Car.QUEUE + 16)
+
+
+def home_end():
+    connected(); live()
+    for word in (0, 1):
+        Car.menu(word); advance(1000); go_home(); advance(1000); Car.unplug(); advance(1000)
+        check(f"the iPhone goes: {word} stays and the queue is free", Car.get(Car.STATUS) == word and queue_free() and props["live"] == 0, Car.get(Car.STATUS))
+        Car.menu(Car.OTHER); Car.connect(); advance(1500); place(4); live()
+    Car.menu(0); advance(1000); go_home(); advance(1000); end_it()
+    check("the app ends during the camera: its word stays and the queue is free", Car.get(Car.STATUS) == 0 and queue_free() and gui not in threads and not Car.asked_menu, Car.get(Car.STATUS))
+
+
 def wish():
     """the app is closed while the full size is still wished for, and only then can it be written"""
     start(before=lambda: (Car.connect(), struct.pack_into("<4I", Car.mem, Car.TOLD + 0x18, 960, 540, 1, 2))); place(4); advance(900); press(1, 1); advance(900)
@@ -1389,6 +1456,16 @@ def gone():
     check("DiPO.exe ends", now_is("car", "live") == (0, 0) and Decoder.freed == 1, props)
     Car.lives = True; running.insert(2, "DiPO.exe"); Car.stop(); Car.begin(); Car.connect()
     check("and is found again", until(lambda: props["car"] == 2 and props["size"] == 0, 5000), props)
+    if MODEL:
+        Car.unplug(); advance(1000); Car.connect()
+        check("CarPlay comes back", until(lambda: props["live"] == 2, 6000), props)
+        Car.menu(0); advance(1000); go_home(); advance(1000)
+        check("the camera is still known", Car.camera_known(), Car.get(Car.STATUS))
+        Car.lives = False; running.remove("DiPO.exe"); advance(3000)
+        check("DiPO.exe ends during the camera: the queue is free", now_is("car", "live") == (0, 0) and queue_free(), props)
+        Car.lives = True; running.insert(2, "DiPO.exe"); Car.unplug(); Car.begin(); Car.connect(); advance(3000)
+        check("the new DiPO.exe keeps its own word", Car.get(Car.STATUS) == Car.OTHER and not Car.asked_menu, Car.get(Car.STATUS))
+        place(4); press(2, 1); check("CarPlay opens again", until(lambda: props["live"] == 2, 6000), props)
 
 
 def stale():

@@ -767,7 +767,6 @@ static void end_live(int how)
   LOG("[car] end (%d): %u pictures, %u key pictures, %u kB, the largest %u bytes, emptied %u times; decoded %u, drawn %u", how, count.pictures, count.keys, count.bytes >> 10, count.most, count.freed, video_pictures, on_screen());
   if (gate.hidden) LOG("[ring] the unit's player: %u pictures kept from it, %u times it was faster", gate.hidden, gate.slipped);
   gate.hidden = gate.slipped = 0;
-  lent_end();
   give_back();
   if (area_was[2]) place_touches(area_was);
   picture_away();
@@ -779,7 +778,7 @@ static DWORD worker(void *unused)
 {
   enum { SILENT_MS = 3000, FIRST_PICTURE_MS = 8000, OPENING_MOST_MS = 30000, COVERED_MOST_MS = 60000 };      /* pictures come and none is decoded; by the unit's filters longer for the first one, as graph30.c gives a silent decoder up itself; and joining them is waited for */
   u32 asked_at = 0, covered_at = 0, looked = 0, listed = 0, changed = 0, since = 0, tries = 0, decoded = 0, decoded_at = 0, given = 0, reported = 0;
-  int ready = 0, state = 0;
+  int ready = 0, state = 0, watching = 0;
   (void)unused;
   touch_stack(8);
   for (;; Sleep(ready ? 4 : 100)) {
@@ -787,6 +786,7 @@ static DWORD worker(void *unused)
     if (trying && (ending || (int)(now - trying) > SETTLE_MS)) { trying = 0; DeleteFileW(kept(L"full-try")); }
     if (ending) {                                      /* the unit's own CarPlay page comes next, perhaps: it needs the unit's size */
       if (ready) put_back();
+      lent_end();
       if (state) end_live(LIVE_NO);                    /* before the program may end: a call to DiPO.exe that is left half done stops it for good */
       ending = 2;
       return 0;
@@ -794,7 +794,7 @@ static DWORD worker(void *unused)
     if (ready && now - listed > 2000) { listed = now; programs(); }
     int go = wanted && full;
     if (state && carplay_plane) { video_beat(); place_plane(); }
-    if (now - looked >= (state || !ready ? 40u : 250u)) {
+    if (now - looked >= (state || !ready || (watching && !full) ? 40u : 250u) || (state && !go && unit->dll)) {
       looked = now;
       graph30_tidy();                                  /* nothing, unless a picture had to be left on the display */
       static u32 searched;
@@ -816,11 +816,13 @@ static DWORD worker(void *unused)
       }
       if (!look()) {
         LOGE("[car] DiPO.exe has ended");
+        watching = 0;
         calls = 0; taken = 0; lent = 0; ready = 0; refused = 0; wrong_since = 0; area_was[2] = 0; player_gets = ALL; carplay_link = LINK_NONE; carplay_size = 0;      /* its handle stays open: the other thread may be using it */
         if (state) { state = 0; end_live(LIVE_NO); }
         continue;
       }
-      if (state && lent_look()) { changed = GetTickCount(); continue; }
+      if (carplay_link != LINK_PHONE || (watching && full && !go)) { watching = 0; lent_end(); }
+      else if ((state || watching) && lent_look()) { changed = GetTickCount(); continue; }
     }
     if (!ready) continue;
     static int opened;
@@ -834,9 +836,14 @@ static DWORD worker(void *unused)
       LOG("[car] the pictures are decoded by %s", carplay_plane ? "the unit's own filters, which show them too" : unit->dll ? "the processor" : "the unit's decoder");
       carplay_live = LIVE_ASKED;
       if (!open_ring()) { wanted = 0; end_live(LIVE_NO_RING); continue; }
-      state = 1;
+      state = 1; watching = 0;
     }
-    if (!go || carplay_link != LINK_PHONE) { LOG("[car] %s", !wanted ? "stopped" : !full ? "not in full view any more" : "the iPhone is gone"); state = 0; end_live(LIVE_NO); continue; }
+    if (!go || carplay_link != LINK_PHONE) {
+      LOG("[car] %s", !wanted ? "stopped" : !full ? "not in full view any more" : "the iPhone is gone");
+      watching = unit->dll && carplay_link == LINK_PHONE && (lent || (calls && !calls->data[0] && calls->data[1] <= SAID_CALL));
+      if (watching) carplay_live = LIVE_NO;
+      state = 0; end_live(LIVE_NO); continue;
+    }
 
     if (taken ? is.status != said : carplay_plane && carplay_w && is.status <= SAID_CALL) {                  /* the menu shows something else: a call, the camera, a message. It has taken the screen back itself */
       LOG("[car] the menu now says %u, it said %u", is.status, said);
