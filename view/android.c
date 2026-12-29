@@ -105,7 +105,11 @@ static DWORD clerk(void *unused)
     u32 n = LOAD(b->asked);
     if (n != b->answered) { b->answer = answer(b->ask, b->with); STORE(b->answered, n); SetEvent(work); }
     u32 p = LOAD(b->pictures);
-    if (p != seen) { seen = p; if (video_came) video_came(); }
+    if (p != seen) {
+      seen = p;
+      void (*notify)(void) = __atomic_load_n(&video_came, __ATOMIC_SEQ_CST);
+      if (notify) notify();
+    }
   }
   return 0;
 }

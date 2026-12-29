@@ -6,7 +6,7 @@
                              higher than any that were installed before
   python build.py carplay [usb <XX>]   the same for Lysview CarPlay (carplay/), in build/carplay
 
-Needs `pip install ziglang pillow certifi`."""
+Needs `pip install -r build-requirements.txt`."""
 import glob
 import os
 import re
@@ -15,8 +15,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-import certifi
-from PIL import Image, ImageDraw
+from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "ihu"))
@@ -29,6 +28,10 @@ APP = os.path.join(HERE, "carplay") if ONLY else HERE
 OUT = os.path.join(HERE, "build", "carplay") if ONLY else os.path.join(HERE, "build")
 PKG = os.path.join(OUT, "pkg")
 CONF = manifest.read_conf(os.path.join(APP, "app.conf"))
+RUNTIME_QML = (
+    "Car.qml", "Choice.qml", "Key.qml", "main.qml", "Panel.qml",
+    "Round.qml", "Stop.qml", "Theme.qml", "Toggle.qml",
+)
 
 
 def compile_all(cc, flags, sources, objdir):
@@ -47,7 +50,7 @@ def compile_all(cc, flags, sources, objdir):
 
 
 def program():
-    """Lysview.exe, the window, Web.exe, the browser, and Auto.exe, Android Auto"""
+    """Lysview.exe and the H.264 decoder used by CarPlay's driver-display map"""
     tc = toolchain.Ihu(SDK, OUT)
     view, web = os.path.join(HERE, "view"), os.path.join(HERE, "web")
     tc.imports("coredll", [os.path.join(SDK, "spec", "coredll.spec"), os.path.join(view, "coredll_more.spec")])
@@ -69,7 +72,7 @@ def program():
     shutil.rmtree(objdir, ignore_errors=True); os.makedirs(objdir)
     decoder = compile_all(tc.cc, ["-I" + soft, "-I" + os.path.join(soft, "libc"), "-I" + ff] + [f for f in flags if not f.startswith("-W")]
                           + "-w -std=c11 -fno-math-errno -ffunction-sections -fdata-sections -DHAVE_AV_CONFIG_H -mfpu=neon".split(), decoder, objdir)
-    for exe, folder, libs, more in ((CONF["ViewProcess"], view, "qt", [os.path.join(web, "firewall.c"), os.path.join(web, "certificates.c")]), ("Web.exe", web, "webqt", [os.path.join(view, "util.c")])):
+    for exe, folder, libs, more in ((CONF["ViewProcess"], view, "qt", [os.path.join(web, "firewall.c"), os.path.join(web, "certificates.c")]),):
         tc.cxx_imports(libs, os.path.join(folder, "qt.imports"))
         objdir = os.path.join(OUT, os.path.basename(folder))
         shutil.rmtree(objdir, ignore_errors=True)
@@ -79,7 +82,7 @@ def program():
         if neon: c += compile_all(tc.cc, flags + ["-mfpu=neon"], neon, objdir)
         cxx = compile_all(tc.cxx, flags + tc.cxxflags, sorted(glob.glob(folder + "/*.cpp")), objdir)
         exes.append(tc.link(exe, c + cxx + (decoder if folder == view else []), ["coredll", libs]))
-    return exes + [auto_program()]
+    return exes
 
 
 # Auto.exe, from auto/: the lists and flags are those of Android Auto+'s build.py
@@ -130,7 +133,12 @@ def icon(side, share):
 def package():
     exes = program()
     shutil.rmtree(PKG, ignore_errors=True)
-    shutil.copytree(os.path.join(APP, "qml"), os.path.join(PKG, "qml"))
+    if ONLY:
+        shutil.copytree(os.path.join(APP, "qml"), os.path.join(PKG, "qml"))
+    else:
+        os.makedirs(os.path.join(PKG, "qml"))
+        for name in RUNTIME_QML:
+            shutil.copy(os.path.join(APP, "qml", name), os.path.join(PKG, "qml", name))
     for name, side, share in (("app_pane", 84, 0.68), ("icon", 84, 0.68), ("mini", 80, 0.8), ("tile_icon", 176, 0.8)):
         icon(side, share).save(os.path.join(PKG, name + ".png"))
     for path in [] if ONLY else glob.glob(os.path.join(HERE, "art", "icons", "*.png")):      # white, and dark for the day
@@ -140,9 +148,7 @@ def package():
     for exe in exes:
         shutil.copy(exe, PKG)
     if not ONLY:
-        shutil.copytree(os.path.join(HERE, "auto", "assets"), os.path.join(PKG, "auto"))
         shutil.copy(os.path.join(HERE, "view", "gauge.png"), PKG)      # the letters of view/gauge.c
-        shutil.copy(certifi.where(), os.path.join(PKG, "ca.pem"))      # Mozilla's list of who may vouch for a web site
     os.makedirs(os.path.join(PKG, "licenses"))
     shutil.copy(os.path.join(HERE, "LICENSE"), os.path.join(PKG, "licenses", "GPL-2.0.txt"))
     shutil.copy(os.path.join(HERE, "ihu", "openihu", "LICENSE"), os.path.join(PKG, "licenses", "openihu.txt"))
@@ -160,7 +166,7 @@ def usb(letters):
     """build/usb: the one file for a USB stick, with the app and its icons"""
     out = os.path.join(OUT, "usb")
     shutil.rmtree(out, ignore_errors=True)
-    subprocess.check_call([sys.executable, os.path.join(HERE, "ihu", "vbf.py"), "pack", PKG, out, "--sw-version", letters, "--app-version", CONF["VersionName"]])
+    subprocess.check_call([sys.executable, os.path.join(HERE, "ihu", "vbf.py"), "pack", PKG, out, "--sw-version", letters, "--app-version", CONF.get("VersionTag", CONF["VersionName"])])
 
 
 if __name__ == "__main__":

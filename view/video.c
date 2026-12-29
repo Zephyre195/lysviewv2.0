@@ -8,6 +8,8 @@
  *
  * The parameter numbers and structures were read out of the unit's DLLs. Structures are arrays of 32-bit words here. */
 #include "unit.h"
+#include "frame_bounds.h"
+#include "callback_gate.h"
 
 enum { STATE_LOADED = 1, STATE_IDLE = 2, STATE_RUN = 3, CMD_STATE = 0 };
 enum { P_VIDEO_INIT = 0x01000004, P_PORT = 0x02000001, P_FORMAT = 0x06000001, P_STORE_UNIT = 0x7F005000 };
@@ -30,9 +32,14 @@ typedef char omx_check[__builtin_offsetof(omx, command) == 0x14 && __builtin_off
 
 /* ---- what is asked for ---- */
 static struct { int w, h, x, y, cw, ch; } want, now;       /* now: what the open decoder was opened for */
-static volatile int asked, wanted;                     /* asked: counts video_start and video_stop; wanted: 1 after a start */
+static unsigned decoder_session;
+static volatile unsigned asked, wanted;                     /* asked: counts video_start and video_stop; wanted: 1 after a start */
+static int decoder_quarantined;
+#define READ_SHARED(v) __atomic_load_n(&(v), __ATOMIC_SEQ_CST)
 static lock lk;
 static HANDLE work, room, state_event, filled_event;
+static callback_gate callbacks_gate;
+static unsigned callback_generation;
 volatile unsigned video_pictures;
 void (*volatile video_came)(void);
 volatile int video_failed;
@@ -44,21 +51,23 @@ static u32 slot_in, slot_out, slots_full;
 
 /* ---- the pictures ---- */
 static u8 *picture[4];
-static u32 picture_room;
+static u32 picture_room[4];
+static unsigned writing;
 static u32 pic_came[4];                                /* when each came from the phone */
 static int pic_w, pic_h, newest = -1, showing = -1, looking = -1, is_fresh, picture_mode;
 
 void video_push(const u8 *p, u32 n, u32 ts, int config)
 {
+  if (!p || !n) return;
   lock_in(&lk);
-  if (slot_in - slot_out >= SLOTS || !wanted) {
-    if (slots_full++ < 5) LOGE("[video] a picture is lost: %s", wanted ? "the decoder does not keep up" : "nothing is started");
+  if (slot_in - slot_out >= SLOTS || !READ_SHARED(wanted)) {
+    if (slots_full++ < 5) LOGE("[video] a picture is lost: %s", READ_SHARED(wanted) ? "the decoder does not keep up" : "nothing is started");
     lock_out(&lk);
     return;
   }
   u32 i = slot_in % SLOTS;
   if (slot[i].cap < n) {
-    u32 cap = (n + 65536) & ~65535u;
+    u32 cap = n > 0xFFFFFFFFu - 65535u ? n : (n + 65535u) & ~65535u;
     if (slot[i].p) ihu_free(slot[i].p);
     slot[i].p = ihu_alloc(cap);
     slot[i].cap = slot[i].p ? cap : 0;
@@ -69,7 +78,14 @@ void video_push(const u8 *p, u32 n, u32 ts, int config)
   SetEvent(work);
 }
 
-int video_room(void) { return SLOTS - (int)(slot_in - slot_out); }
+int video_room(void)
+{
+  if (!work) return SLOTS;
+  lock_in(&lk);
+  int room = SLOTS - (int)(slot_in - slot_out);
+  lock_out(&lk);
+  return room;
+}
 
 /* ---- the decoder ---- */
 static struct {
@@ -91,19 +107,55 @@ static omx_buffer *in_all[MOST], *out_all[MOST];
 static omx_buffer *in_free[MOST], *out_full[64];
 static volatile u32 in_put, in_got, out_put, out_got;
 static u32 fed, fed_bytes, ready_told;
+static unsigned taker_active;
 
 static int on_omx_event(omx *h, void *app, u32 event, u32 a, u32 b, void *p)
 {
-  (void)h; (void)app; (void)p;
-  if (event == 0) { LOGD("[video] done: command %u, %u", a, b); if (a == CMD_STATE) { at_state = b; SetEvent(state_event); } }
-  else if (event == 1) { LOGE("[video] the decoder reports error %x (%u)", a, b); if (a != 0x80001005u) broken++; }
+  (void)h; (void)p;
+  if (!callback_gate_enter(&callbacks_gate, (u32)app)) return 0;
+  if (event == 0) { LOGD("[video] done: command %u, %u", a, b); if (a == CMD_STATE) { __atomic_store_n(&at_state, b, __ATOMIC_SEQ_CST); SetEvent(state_event); } }
+  else if (event == 1) { LOGE("[video] the decoder reports error %x (%u)", a, b); if (a != 0x80001005u) __atomic_add_fetch(&broken, 1, __ATOMIC_SEQ_CST); }
   else if (event == 3) LOG("[video] the decoder has new settings for port %u (%x)", a, b);
   else LOGD("[video] decoder event %u: %x %x", event, a, b);
+  callback_gate_leave(&callbacks_gate);
   return 0;
 }
-static int on_emptied(omx *h, void *app, omx_buffer *b) { (void)h; (void)app; lock_in(&lk); in_free[in_put++ % MOST] = b; lock_out(&lk); SetEvent(room); return 0; }
-static int on_filled(omx *h, void *app, omx_buffer *b) { (void)h; (void)app; lock_in(&lk); out_full[out_put++ % 64] = b; lock_out(&lk); SetEvent(filled_event); return 0; }
+static int on_emptied(omx *h, void *app, omx_buffer *b)
+{
+  (void)h;
+  if (!callback_gate_enter(&callbacks_gate, (u32)app)) return 0;
+  lock_in(&lk); in_free[in_put++ % MOST] = b; lock_out(&lk);
+  SetEvent(room);
+  callback_gate_leave(&callbacks_gate);
+  return 0;
+}
+static int on_filled(omx *h, void *app, omx_buffer *b)
+{
+  (void)h;
+  if (!callback_gate_enter(&callbacks_gate, (u32)app)) return 0;
+  lock_in(&lk); out_full[out_put++ % 64] = b; lock_out(&lk);
+  SetEvent(filled_event);
+  callback_gate_leave(&callbacks_gate);
+  return 0;
+}
 static void *const callbacks[3] = { (void *)on_omx_event, (void *)on_emptied, (void *)on_filled };
+
+static void callbacks_close(void)
+{
+  callback_gate_close(&callbacks_gate);
+  while (!callback_gate_quiescent(&callbacks_gate)) Sleep(1);
+}
+
+static void wait_for_taker(void)
+{
+  for (;;) {
+    lock_in(&lk);
+    int busy = taker_active != 0;
+    lock_out(&lk);
+    if (!busy) return;
+    Sleep(1);
+  }
+}
 
 static int go_to(u32 state, const char *name)
 {
@@ -114,7 +166,7 @@ static int go_to(u32 state, const char *name)
 }
 static int reached(u32 state, const char *name)
 {
-  for (u32 t = GetTickCount(); GetTickCount() - t < 2000; ) { if (at_state == state) return 1; WaitForSingleObject(state_event, 50); }
+  for (u32 t = GetTickCount(); GetTickCount() - t < 2000; ) { if (__atomic_load_n(&at_state, __ATOMIC_SEQ_CST) == state) return 1; WaitForSingleObject(state_event, 50); }
   LOGE("[video] the decoder does not reach the state %s", name);
   return 0;
 }
@@ -150,13 +202,17 @@ static void soft_end(void)
 }
 static int soft_give(const u8 *a, u32 an, const u8 *b, u32 bn, u32 ts)
 {
+  if (an > 0xFFFFFFFFu - bn) return 0;
   u32 n = an + bn, t = GetTickCount();
+  if (!n || n > 0x7FFFFFFFu || n > 0xFFFFFFFFu - SOFT_PADDING) return 0;
+  u64 grown = (u64)n + n / 2u + 65536u;
+  if (grown > 0xFFFFFFFFu) return 0;
   int whole = 0;
   for (u32 i = 0; i + 3 < bn && !whole; i++) whole = !b[i] && !b[i + 1] && b[i + 2] == 1 && (b[i + 3] & 31) == 5;
   if (soft.key && !whole) return 1;
   if (soft.room < n + SOFT_PADDING) {
     if (soft.in) ihu_free(soft.in);
-    soft.room = n + n / 2 + 65536; soft.in = ihu_alloc(soft.room);
+    soft.room = (u32)grown; soft.in = ihu_alloc(soft.room);
     if (!soft.in) { soft.room = 0; return 0; }
   }
   if (an) copy_fast(soft.in, a, an);
@@ -180,11 +236,20 @@ static int shut(void)
 #ifdef SECOND
   if (soft.on) soft_end();
 #endif
-  if (!dec) return 0;
+  if (!dec) { callbacks_close(); return 1; }
   LOG("[video] closing the decoder, %u pictures were given to it, %u kB", fed, fed_bytes >> 10);
-  if (at_state == STATE_RUN && !go_to(STATE_IDLE, "idle")) reached(STATE_IDLE, "idle");
-  if (at_state == STATE_IDLE) go_to(STATE_LOADED, "loaded");
-  lock_in(&lk); picture_mode = 0; lock_out(&lk);
+  if (__atomic_load_n(&at_state, __ATOMIC_SEQ_CST) == STATE_RUN) {
+    go_to(STATE_IDLE, "idle");
+    if (!reached(STATE_IDLE, "idle")) goto stranded;
+  }
+  if (__atomic_load_n(&at_state, __ATOMIC_SEQ_CST) == STATE_IDLE) {
+    go_to(STATE_LOADED, "loaded");
+    if (!reached(STATE_LOADED, "loaded")) goto stranded;
+  }
+  if (__atomic_load_n(&at_state, __ATOMIC_SEQ_CST) != STATE_LOADED) goto stranded;
+  lock_in(&lk); __atomic_store_n(&picture_mode, 0, __ATOMIC_SEQ_CST); lock_out(&lk);
+  wait_for_taker();
+  callbacks_close();
   for (int i = 0; i < MOST; i++) {
     if (in_all[i]) dec->release(dec, first_port, in_all[i]);
     if (out_all[i]) dec->release(dec, first_port + 1, out_all[i]);
@@ -194,6 +259,13 @@ static int shut(void)
   int e = lib.release(dec), f = __sync_sub_and_fetch(&omx_open, 1) == 0 && lib.deinit ? lib.deinit() : 0;
   LOGD("[video] released: %x %x", e, f);
   dec = 0;
+  return 1;
+stranded:
+  lock_in(&lk); __atomic_store_n(&picture_mode, 0, __ATOMIC_SEQ_CST); lock_out(&lk);
+  wait_for_taker();
+  callbacks_close();
+  LOGE("[video] decoder did not reach a safe shutdown state; retaining its buffers and disabling further decoder opens");
+  video_failed = 1;
   return 0;
 }
 
@@ -209,11 +281,20 @@ static int open_decoder(int w, int h)
     if (!lib.init || !lib.get || !lib.release) { lib.dll = 0; return 0; }
   }
   if (lib.log_mode) lib.log_mode(0);
-  broken = 0; at_state = STATE_LOADED;
+  __atomic_store_n(&broken, 0, __ATOMIC_SEQ_CST);
+  __atomic_store_n(&at_state, STATE_LOADED, __ATOMIC_SEQ_CST);
   in_put = in_got = out_put = out_got = 0; fed = fed_bytes = ready_told = 0;
   TRY("OMX_Init", lib.init());
-  TRY("OMX_GetHandle", lib.get(&dec, "OMX.RENESAS.VIDEO.DECODER.H264", 0, (void *)callbacks));
-  if (!dec) return 0;
+  if (++callback_generation == 0) ++callback_generation;
+  callback_gate_open(&callbacks_gate, callback_generation);
+  int get_error = lib.get(&dec, "OMX.RENESAS.VIDEO.DECODER.H264", (void *)callback_generation, (void *)callbacks);
+  LOGD("[video] OMX_GetHandle: %x", get_error);
+  if (get_error || !dec) {
+    if (dec) __sync_add_and_fetch(&omx_open, 1);
+    else callbacks_close();
+    if (get_error) LOGE("[video] OMX_GetHandle failed: %x", get_error);
+    return 0;
+  }
   __sync_add_and_fetch(&omx_open, 1);
   TRY("video ports", dec->get(dec, P_VIDEO_INIT, init));
   first_port = init[3];
@@ -249,7 +330,7 @@ static int open_decoder(int w, int h)
   }
   if (!reached(STATE_IDLE, "idle")) return 0;
   if (go_to(STATE_RUN, "running") || !reached(STATE_RUN, "running")) return 0;
-  lock_in(&lk); picture_mode = 1; lock_out(&lk);
+  lock_in(&lk); __atomic_store_n(&picture_mode, 1, __ATOMIC_SEQ_CST); lock_out(&lk);
   for (u32 i = 0; i < port[1][4]; i++) {
     int r = dec->fill(dec, out_all[i]);
     if (r) { LOGE("[video] giving output buffer %u: %x", i, r); return 0; }
@@ -309,40 +390,47 @@ static DWORD decoder(void *unused)
 {
   static u8 config[1024];
   u32 config_n = 0, config_all = 0;
-  int seen = 0, open = 0, bad = 0;
+  unsigned seen = 0;
+  int open = 0, bad = 0;
   (void)unused;
   touch_stack(16);
   for (;;) {
 #ifdef SECOND
     WaitForSingleObject(work, soft.wait ? 10 : 250);
-    if (soft.wait && seen == asked) soft_keep();
+    if (soft.wait && seen == READ_SHARED(asked)) soft_keep();
 #else
     WaitForSingleObject(work, 250);
 #endif
-    if (seen != asked) {
-      seen = asked;
-      shut();
+    unsigned current = READ_SHARED(asked);
+    if (seen != current) {
+      seen = current;
+      if (!shut()) decoder_quarantined = 1;
       config_n = config_all = 0; open = 0; bad = 0;
       lock_in(&lk);
-      if (!wanted) { newest = showing = -1; slot_out = slot_in; }
+      if (!READ_SHARED(wanted)) slot_out = slot_in;
       lock_out(&lk);
 #ifdef SECOND
       soft.opened = 0;
 #endif
     }
-    while (wanted && seen == asked) {
+    while (READ_SHARED(wanted) && seen == READ_SHARED(asked)) {
+      if (decoder_quarantined) { video_failed = 1; break; }
       u32 i, have;
       lock_in(&lk); have = slot_in - slot_out; i = slot_out % SLOTS; lock_out(&lk);
       if (!have) break;
       /* the slot is ours until slot_out moves on */
       if (!open) {
-        lock_in(&lk); now = want; lock_out(&lk);
+        lock_in(&lk);
+        if (seen != READ_SHARED(asked) || !READ_SHARED(wanted)) { lock_out(&lk); break; }
+        decoder_session = seen;
+        now = want;
+        lock_out(&lk);
 #ifdef SECOND
         open = soft_begin() || open_decoder(now.w, now.h) ? 1 : -1;
 #else
         open = open_decoder(now.w, now.h) ? 1 : -1;
 #endif
-        if (open < 0) { LOGE("[video] there will be no picture"); video_failed = 1; shut(); }
+        if (open < 0) { LOGE("[video] there will be no picture"); video_failed = 1; if (!shut()) decoder_quarantined = 1; }
       }
       if (slot[i].config) {
         char h[200];
@@ -351,12 +439,13 @@ static DWORD decoder(void *unused)
       } else if (open > 0) {
         if (fed < 3 || slot[i].n > 200000) { char h[80]; LOGD("[video] picture %u, %u bytes, time %u: %s", fed, slot[i].n, slot[i].ts, hex_text(h, sizeof h, slot[i].p, slot[i].n, 16)); }
         if (give(config, config_n, slot[i].p, slot[i].n, slot[i].ts)) { config_n = 0; bad = 0; } else bad++;
-        if (bad > 3 || broken > 20) {
+        if (bad > 3 || __atomic_load_n(&broken, __ATOMIC_SEQ_CST) > 20) {
           LOGE("[video] the decoder is started anew");
-          shut(); open = 0; bad = 0; config_n = config_all;
+          if (!shut()) decoder_quarantined = 1;
+          open = 0; bad = 0; config_n = config_all;
         }
       }
-      lock_in(&lk); if (seen == asked) slot_out++; lock_out(&lk);
+      lock_in(&lk); if (seen == READ_SHARED(asked)) slot_out++; lock_out(&lk);
     }
   }
   return 0;
@@ -408,21 +497,60 @@ static u32 came_at(const omx_buffer *b)               /* give() has put it there
   return us >> 32 ? 0 : now - (u32)us / 1000u;         /* a division of 64 bits is not to be had here */
 }
 
-static int to_fill(u32 need)                           /* one of the four that nobody looks at; -1: no memory */
+/* Readers retain their slot until their next successful take/collection.
+ * Only grow a free slot. An in-flight writer owns it until publication. */
+static int to_fill(u32 need, unsigned session)
 {
-  int to;
-  if (picture_room < need) {
-    lock_in(&lk);
-    newest = showing = looking = -1;
-    for (int i = 0; i < 4; i++) picture[i] = ihu_alloc(need);     /* the old ones are left: one may be on its way to the screen */
-    picture_room = picture[0] && picture[1] && picture[2] && picture[3] ? need : 0;
-    lock_out(&lk);
-    if (!picture_room) { LOGE("[video] no memory for pictures"); return -1; }
-  }
+  int to = -1;
   lock_in(&lk);
-  for (to = 0; to == newest || to == showing || to == looking; to++) ;
+  if (READ_SHARED(wanted) && session == READ_SHARED(asked) && need) {
+    for (int i = 0; i < 4; ++i) {
+      if (i == newest || i == showing || i == looking || (writing & (1u << i))) continue;
+      if (to < 0 || picture_room[i] > picture_room[to]) to = i;
+      if (picture_room[i] >= need) { to = i; break; }
+    }
+    if (to >= 0) writing |= 1u << to;
+  }
   lock_out(&lk);
+  if (to < 0) return -1;
+  if (picture_room[to] < need) {
+    u8 *next = ihu_alloc(need);
+    lock_in(&lk);
+    if (!next) {
+      writing &= ~(1u << to);
+      lock_out(&lk);
+      return -1;
+    }
+    u8 *old = picture[to];
+    picture[to] = next;
+    picture_room[to] = need;
+    lock_out(&lk);
+    if (old) ihu_free(old);
+  }
   return to;
+}
+
+static int publish_picture(int to, unsigned session, int width, int height, u32 ts)
+{
+  lock_in(&lk);
+  writing &= ~(1u << to);
+  int accept = READ_SHARED(wanted) && session == READ_SHARED(asked);
+  if (accept) {
+    pic_w = width; pic_h = height; newest = to; is_fresh = 1;
+    pic_came[to] = ts;
+    __atomic_add_fetch(&video_pictures, 1u, __ATOMIC_SEQ_CST);
+  }
+  lock_out(&lk);
+  return accept;
+}
+
+/* Under lk. Keep reader pins even if the USB session ends mid-draw. */
+static void change_session(int start)
+{
+  __atomic_store_n(&wanted, (unsigned)start, __ATOMIC_SEQ_CST);
+  __atomic_add_fetch(&asked, 1u, __ATOMIC_SEQ_CST);
+  newest = -1;
+  is_fresh = 0;
 }
 
 #ifdef SECOND
@@ -430,29 +558,38 @@ static void soft_keep(void)                            /* no more of them than a
 {
   u32 t = GetTickCount();
   if (t - soft.kept < 45) return;
-  int w = (soft.p.w < now.cw ? soft.p.w : now.cw) & ~1, h = (soft.p.h < now.ch ? soft.p.h : now.ch) & ~1, to = to_fill((u32)(w * h * 3 / 2));
+  int w = (soft.p.w < now.cw ? soft.p.w : now.cw) & ~1, h = (soft.p.h < now.ch ? soft.p.h : now.ch) & ~1;
   soft.wait = 0; soft.kept = t;
+  if (!soft.p.y || !soft.p.u || !soft.p.v || w <= 0 || h <= 0 ||
+      w > SOFT_WIDEST || h > SOFT_HIGHEST || soft.p.row < w || soft.p.uv_row < w/2) return;
+  unsigned session = decoder_session;
+  int to = to_fill((u32)(w * h * 3 / 2), session);
   if (to < 0) return;
   u8 *o = picture[to];
   for (int i = 0; i < h; i++, o += w) copy_fast(o, soft.p.y + i * soft.p.row, (u32)w);
   for (int i = 0; i < h / 2; i++, o += w) row_mixed(o, soft.p.u + i * soft.p.uv_row, soft.p.v + i * soft.p.uv_row, w / 2);
-  lock_in(&lk);
-  pic_w = w; pic_h = h; newest = to; is_fresh = 1; pic_came[to] = soft.ts;
-  lock_out(&lk);
-  video_pictures++;
+  publish_picture(to, session, w, h, soft.ts);
 }
 #endif
 
-static void keep(const omx_buffer *b)
+static int valid_output(const omx_buffer *b, u32 *stride, u32 *height)
 {
   const u32 *p = port[1];
-  u32 row = p[14], rows = p[15] ? p[15] : p[13], w = (u32)now.cw, h = (u32)now.ch, t = GetTickCount(), need;
+  *stride = p[14] ? p[14] : ((u32)now.w + 31u) & ~31u;
+  *height = p[15] ? p[15] : p[13];
+  return b->data && frame_bounds(*stride, *height, now.x, now.y, now.cw, now.ch,
+                                  b->offset, b->filled, b->room);
+}
+
+static void keep(const omx_buffer *b, u32 row, u32 rows, unsigned session)
+{
+  u32 w = (u32)now.cw, h = (u32)now.ch, t = GetTickCount(), need;
   static u32 slow, most, sum, count;
   int to;
-  if (!row) row = (u32)((now.w + 31) & ~31);
-  if (b->room && row * rows + row * h / 2 > b->room) { LOGE("[video] a picture smaller than it should be: %u bytes, row %u, rows %u", b->room, row, rows); return; }
-  need = w * h * 3 / 2;
-  if ((to = to_fill(need)) < 0) return;
+  u64 bytes = (u64)w * h + (u64)w * (h / 2);
+  if (bytes > 0xFFFFFFFFu) return;
+  need = (u32)bytes;
+  if ((to = to_fill(need, session)) < 0) return;
   const u8 *y = b->data + b->offset + row * (u32)now.y + (u32)now.x, *uv = b->data + b->offset + row * rows + row * (u32)(now.y / 2) + (u32)now.x;
   u8 *o = picture[to];
   int large = way() && !((w | row | (u32)y | (u32)uv | (u32)o) & 3);
@@ -463,11 +600,9 @@ static void keep(const omx_buffer *b)
     for (u32 i = 0; i < h; i++, y += row, o += w) copy_fast(o, y, w);
     for (u32 i = 0; i < h / 2; i++, uv += row, o += w) copy_fast(o, uv, w);
   }
-  lock_in(&lk);
-  pic_w = (int)w; pic_h = (int)h; newest = to; is_fresh = 1; pic_came[to] = came_at(b);
-  lock_out(&lk);
-  video_pictures++;
-  if (video_came) video_came();
+  if (!publish_picture(to, session, (int)w, (int)h, came_at(b))) return;
+  void (*notify)(void) = __atomic_load_n(&video_came, __ATOMIC_SEQ_CST);
+  if (notify) notify();
   t = GetTickCount() - t;
   way_took(t);
   if (t > most) most = t;
@@ -495,21 +630,23 @@ static DWORD taker(void *unused)
 #endif
       u32 gone = GetTickCount() - kept;
       if (gone < gap) Sleep(gap - gone);
-      lock_in(&lk); run = picture_mode; if (out_got != out_put) b = out_full[out_got++ % 64]; lock_out(&lk);
+      lock_in(&lk); unsigned session = decoder_session; run = __atomic_load_n(&picture_mode, __ATOMIC_SEQ_CST); if (out_got != out_put) b = out_full[out_got++ % 64]; if (b && run) taker_active++; lock_out(&lk);
       if (!b) break;
       if (!run) continue;
-      if (b->filled) {
-        if (!ready_told) { ready_told = 1; LOG("[video] the first picture has come out: %u bytes, flags %x, brightness of its middle %u", b->filled, b->flags, b->data[b->offset + port[1][14] * (u32)(now.h / 2) + (u32)now.w / 2]); }
-        broken = 0;                                    /* it copes */
+      u32 stride, rows;
+      if (b->filled && valid_output(b, &stride, &rows)) {
+        if (!ready_told) { ready_told = 1; LOG("[video] first valid picture: %u bytes", b->filled); }
+        __atomic_store_n(&broken, 0, __ATOMIC_SEQ_CST); /* it copes */
         u32 a = GetTickCount() - came_at(b);
         if (a < 5000) { age.decoded += a; age.n++; if (a > age.most) age.most = a; }
         int newer;
         lock_in(&lk); newer = out_got != out_put; lock_out(&lk);
-        if (newer) { skipped++; video_pictures++; } else { kept = GetTickCount(); keep(b); }
-      } else LOGD("[video] an empty buffer has come out, flags %x", b->flags);
+        if (newer) { skipped++; } else { kept = GetTickCount(); keep(b, stride, rows, session); }
+      } else LOGD("[video] an empty or invalid buffer has come out, flags %x", b->flags);
       b->filled = 0; b->offset = 0; b->flags = 0;
       int e = dec ? dec->fill(dec, b) : -1;
-      if (e && picture_mode) LOGE("[video] giving an output buffer back: %x", e);
+      if (e && __atomic_load_n(&picture_mode, __ATOMIC_SEQ_CST)) LOGE("[video] giving an output buffer back: %x", e);
+      lock_in(&lk); taker_active--; lock_out(&lk);
     }
   }
   return 0;
@@ -553,7 +690,7 @@ void video_start(int w, int h, int x, int y, int cw, int ch)
   threads();
   lock_in(&lk);
   want.w = w; want.h = h; want.x = x; want.y = y; want.cw = cw; want.ch = ch;
-  slot_out = slot_in; slots_full = 0; video_failed = 0; wanted = 1; asked++;
+  slot_out = slot_in; slots_full = 0; video_failed = 0; change_session(1);
   lock_out(&lk);
   SetEvent(work);
 }
@@ -561,6 +698,6 @@ void video_start(int w, int h, int x, int y, int cw, int ch)
 void video_stop(void)
 {
   if (!work) return;
-  lock_in(&lk); wanted = 0; asked++; lock_out(&lk);
+  lock_in(&lk); change_session(0); lock_out(&lk);
   SetEvent(work);
 }

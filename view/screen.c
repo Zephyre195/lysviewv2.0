@@ -48,7 +48,23 @@ int screen_start(void)
   return 1;
 }
 
-void screen_place(int x, int y, int w, int h, int whose) { pw = 0; px = x; py = y; ph = h; pwhose = whose; pw = w; }
+#include "refresh.h"
+void screen_refresh(void) { request_refresh(); }
+void screen_place(int x, int y, int w, int h, int whose)
+{
+  int changed = pw != w || ph != h || pwhose != whose;
+  pw = 0; px = x; py = y; ph = h; pwhose = whose; pw = w;
+  if (changed) request_refresh();
+}
+
+void screen_context_lost(void)
+{
+  state = 0;
+  program = web_program = 0;
+  texture[0] = texture[1] = texture[2] = 0;
+  tex_w = tex_h = web_w = web_h = 0;
+  request_refresh();
+}
 
 static const char vertex_text[] =
   "attribute highp vec2 p; varying highp vec2 v;"
@@ -119,6 +135,7 @@ void screen_draw(void)
   unsigned char on[5];
   const u8 *uv = 0;
   if (state < 0 || w <= 0 || h <= 0) return;
+  unsigned ticket = refresh_ticket();
   static int before;
   int whose = pwhose, web = whose == SCREEN_WEB;
   const u8 *luma = web ? (const u8 *)web_take(&cw, &ch, &fresh) : whose == SCREEN_ANDROID ? android_take(&uv, &cw, &ch, &fresh) : video_take(&uv, &cw, &ch, &fresh);
@@ -142,7 +159,7 @@ void screen_draw(void)
   if (first) state = set_up();
   if (state > 0 && (!web || web_program)) {
     glUseProgram(web ? web_program : program);
-    glPixelStorei(ALIGNMENT, 4);
+    glPixelStorei(ALIGNMENT, 1);  /* tightly packed Y and UV, even for widths of 2 mod 4 */
     if (web) {
       glBindTexture(TEXTURE_2D, texture[2]);
       if (cw != web_w || ch != web_h) glTexImage2D(TEXTURE_2D, 0, RGBA, cw, ch, 0, RGBA, UNSIGNED_BYTE, luma);
@@ -150,7 +167,7 @@ void screen_draw(void)
       web_w = cw; web_h = ch;
       web_taken();
     } else {
-      int news = cw != tex_w || ch != tex_h;
+      int news = cw != tex_w || ch != tex_h || refresh_pending(ticket);
       glActiveTexture(TEXTURE0 + 1);
       glBindTexture(TEXTURE_2D, texture[1]);
       if (news) glTexImage2D(TEXTURE_2D, 0, LUMINANCE_ALPHA, cw / 2, ch / 2, 0, LUMINANCE_ALPHA, UNSIGNED_BYTE, uv);
@@ -159,7 +176,7 @@ void screen_draw(void)
       glBindTexture(TEXTURE_2D, texture[0]);
       if (news) glTexImage2D(TEXTURE_2D, 0, LUMINANCE, cw, ch, 0, LUMINANCE, UNSIGNED_BYTE, luma);
       else if (fresh) glTexSubImage2D(TEXTURE_2D, 0, 0, 0, cw, ch, LUMINANCE, UNSIGNED_BYTE, luma);
-      if (news) { tex_w = cw; tex_h = ch; LOG("[screen] textures of %dx%d, OpenGL error %u", cw, ch, glGetError()); }
+      if (news) { refresh_submitted(ticket); tex_w = cw; tex_h = ch; LOG("[screen] textures of %dx%d, OpenGL error %u", cw, ch, glGetError()); }
     }
     glViewport(px, view[3] - py - h, w, h);            /* OpenGL counts from the bottom */
     glBindBuffer(ARRAY_BUFFER, 0);

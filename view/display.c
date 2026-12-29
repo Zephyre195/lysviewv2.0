@@ -349,7 +349,7 @@ static DWORD show_thread(void *unused)
     if (wanted != what) break;
     const u8 *y = 0, *uv = 0;
     const u32 *rgb = 0;
-    unsigned newest = map_pictures;
+    unsigned newest = __atomic_load_n(&map_pictures, __ATOMIC_SEQ_CST);
     int w = GAUGE_W, h = GAUGE_H;
     if (what == 2 && !(y = map_look(&uv, &w, &h))) { if (buffers || aside.on) put_back(); Sleep(100); continue; }
     if (what == 3 && !(rgb = gauge_look(&newest))) { if (buffers || aside.on) put_back(); Sleep(100); continue; }

@@ -553,7 +553,7 @@ static void remembered(void)
 /* ---- the thread that does all this ---- */
 static void end_live(int how)
 {
-  LOG("[car] end (%d): %u pictures, %u key pictures, %u kB, the largest %u bytes, emptied %u times; decoded %u, drawn %u", how, count.pictures, count.keys, count.bytes >> 10, count.most, count.freed, video_pictures, screen_drawn);
+  LOG("[car] end (%d): %u pictures, %u key pictures, %u kB, the largest %u bytes, emptied %u times; decoded %u, drawn %u", how, count.pictures, count.keys, count.bytes >> 10, count.most, count.freed, __atomic_load_n(&video_pictures, __ATOMIC_SEQ_CST), screen_drawn);
   if (gate.hidden) LOG("[ring] the unit's player: %u pictures kept from it, %u times it was faster", gate.hidden, gate.slipped);
   gate.hidden = gate.slipped = 0;
   give_back();
@@ -569,12 +569,13 @@ static void speed(u32 now)
   static u32 from, came_then, decoded_then, drawn_then;
   static int least;
   int room = video_room();
+  unsigned decoded_now = __atomic_load_n(&video_pictures, __ATOMIC_SEQ_CST);
   u32 t = now - from;
-  if (!from || t > 8000 || count.pictures < came_then) { from = now | 1; came_then = count.pictures; decoded_then = video_pictures; drawn_then = screen_drawn; least = room; return; }
+  if (!from || t > 8000 || count.pictures < came_then) { from = now | 1; came_then = count.pictures; decoded_then = decoded_now; drawn_then = screen_drawn; least = room; return; }
   if (room < least) least = room;
   if (t < 5000) return;
-  LOG("[speed] a second: %u came, %u decoded, %u drawn; the decoder's queue had at least %d places free", (count.pictures - came_then) * 1000 / t, (video_pictures - decoded_then) * 1000 / t, (screen_drawn - drawn_then) * 1000 / t, least);
-  from = now | 1; came_then = count.pictures; decoded_then = video_pictures; drawn_then = screen_drawn; least = room;
+  LOG("[speed] a second: %u came, %u decoded, %u drawn; the decoder's queue had at least %d places free", (count.pictures - came_then) * 1000 / t, (decoded_now - decoded_then) * 1000 / t, (screen_drawn - drawn_then) * 1000 / t, least);
+  from = now | 1; came_then = count.pictures; decoded_then = decoded_now; drawn_then = screen_drawn; least = room;
 }
 
 static DWORD worker(void *unused)
@@ -646,7 +647,7 @@ static DWORD worker(void *unused)
     }
     if (!taken && lent && is.status == SAID_CARPLAY && is.owner == OWNER_PHONE && is.stream && !need_key && !lost) {      /* see above */
       LOG("[car] the picture is here again");
-      taken = 1; said = SAID_CARPLAY; since = now; decoded = video_pictures; decoded_at = now; given = count.pictures;
+      taken = 1; said = SAID_CARPLAY; since = now; decoded = __atomic_load_n(&video_pictures, __ATOMIC_SEQ_CST); decoded_at = now; given = count.pictures;
     }
     /* if the menu said "CarPlay" last and this page is there all the same for three seconds, that is out of date */
     if (!taken && (is.status == SAID_MEDIA || is.status == SAID_OTHER ? now - changed > 500 : is.status == SAID_CARPLAY && now - changed > 3000)) {
@@ -656,7 +657,7 @@ static DWORD worker(void *unused)
         if (tries++ < 3 && say(SAID_OTHER) && wait_status(SAID_OTHER)) continue;
       }
       if (tries++ >= 3 || !take()) { LOGE("[car] given up after %u tries", tries); int how = tries > 3 ? LIVE_NO_PICTURE : LIVE_NO_ANSWER; wanted = 0; state = 0; end_live(how); continue; }
-      since = decoded_at = GetTickCount(); decoded = video_pictures; need_key = 1; lost = 0; given = count.pictures;
+      since = decoded_at = GetTickCount(); decoded = __atomic_load_n(&video_pictures, __ATOMIC_SEQ_CST); need_key = 1; lost = 0; given = count.pictures;
       continue;
     }
     if (is.status == SAID_CAMERA || is.status == SAID_CALL) changed = now;      /* half a second after it ends */
@@ -664,14 +665,15 @@ static DWORD worker(void *unused)
     if (!taken) continue;
     speed(now);
 
-    if (video_pictures != decoded) { decoded = video_pictures; decoded_at = now; given = count.pictures; carplay_live = LIVE_YES; if (now - since > 5000) tries = 0; }
+    unsigned decoded_now = __atomic_load_n(&video_pictures, __ATOMIC_SEQ_CST);
+    if (decoded_now != decoded) { decoded = decoded_now; decoded_at = now; given = count.pictures; carplay_live = LIVE_YES; if (now - since > 5000) tries = 0; }
     if (carplay_w) {
       const u32 a[4] = { (u32)carplay_x, (u32)carplay_y, (u32)carplay_w, (u32)carplay_h };
       if (looked == now) { place_touches(a); if (is.input && !word(is.input + 0x38)) poke_word(is.input + 0x38, 1); }
     }
     if (now - reported > (now - since < 20000 ? 1000u : 10000u)) {
       reported = now;
-      LOGD("[ring] %u pictures, %u kB, the largest %u; decoded %u, drawn %u; used %u, %u kept from the unit's player; %u MB free", count.pictures, count.bytes >> 10, count.most, video_pictures, screen_drawn, ring->used, gate.hidden, free_memory());
+      LOGD("[ring] %u pictures, %u kB, the largest %u; decoded %u, drawn %u; used %u, %u kept from the unit's player; %u MB free", count.pictures, count.bytes >> 10, count.most, decoded_now, screen_drawn, ring->used, gate.hidden, free_memory());
     }
     if (video_failed) { wanted = 0; state = 0; end_live(LIVE_NO_DECODER); continue; }
     if (is.owner == OWNER_CAR && decoded_at != since && now - since > 1500) { LOG("[car] the phone has given the screen back"); wanted = 0; state = 0; end_live(LIVE_NO); continue; }

@@ -1,4 +1,4 @@
-// Lysview - the dashboard with the car, the setup, a browser, a game, and the place for the phone's picture.
+// Lysview Dual 2.0.2-D04, private offline stability-review build.
 //
 // The window covers all 768 x 1024 pixels, see-through; view/shell.cpp sets the properties below. 748 x 856 of it are the app's in
 // full view. view/screen.c draws the phone's picture over this page.
@@ -51,33 +51,17 @@ Item {
     property string kept: ""
     property string chosen: ""                    // the owner's choices, view/online.c keeps them: the apps in the bar in their order | weather | fuel | welcome, 0: not wanted
     property var choices: chosen.split("|")
-    property var apps: chosen === "" ? Object.keys(all) : choices[0].split(",").filter(function (a) { return all[a] !== undefined })
-    property var all: ({ wheel: ["Wheel map", "turn"], android: ["Android", "phone"], web: ["Browser", "web"], news: ["News", "news"], wiki: ["Wikipedia", "wiki"], game: ["Lights off", "game"] })
+    property int mapQuiet: 0
+    property int drawRetries: 0
+    property var apps: ["wheel"]
+    property var all: ({ wheel: ["Wheel map", "turn"] })
     function wants(which) { return choices[which] !== "0" }          // 1 weather, 2 fuel, 3 the welcome
-    function choose(which, value) {
-        var c = [apps.join(","), wants(1) ? 1 : 0, wants(2) ? 1 : 0, wants(3) ? 1 : 0]
-        c[which] = value
-        var s = c.join("|")
-        command(45, 0); for (var i = 0; i < s.length; i++) command(45, s.charCodeAt(i)); command(45, -1)
-        chosen = s
-    }
-    function flip(app) { choose(0, (apps.indexOf(app) < 0 ? apps.concat(app) : apps.filter(function (a) { return a !== app })).join(",")) }
     property int tab: 0                           // of the settings: 0 look, 1 home, 2 the phone, 3 behind the wheel (the page "wheel"), 4 the car
-    property var tabs: ["Look", "Home", "Phones", "Wheel", "Car"]
+    property var tabs: ["Look", "Status", "iPhone", "Wheel", "Car"]
     function openTab(which) { if (which === 3) page = "wheel"; else { tab = which; page = "setup" } }
     property int pace: 220                        // ms that a page takes to come
     Theme { id: theme; accent: plane.accent < accents.length ? plane.accent : 0; day: plane.look === 1 || plane.look === 0 && carPage.day }
 
-    Online {
-        id: online
-        objectName: "online"
-        granted: plane.granted; at: plane.at
-        awake: plane.full && !plane.showing && !plane.androidShown && (plane.page === "home" || plane.page === "weather" || plane.page === "fuel" || plane.page === "town")
-        page: plane.page
-        onCommand: plane.command(what, value)
-    }
-    onKeptChanged: online.kept = kept
-    property string townFor: "home"               // the page that asked for a town
 
     property bool large: size === 1 || size === 2 // what is wanted
     property bool full: layoutState === 4
@@ -87,7 +71,6 @@ Item {
 
     property string page: "home"                  // what full view shows: "home" the dashboard, "setup", "game", "web", "wheel", "car", "android" Android Auto's settings, "aa" its picture
     onPageChanged: {
-        if (page !== "web") browser.close()
         if (!greeting.running) come.restart()
         if (mirrors !== (page === "aa")) { mirrors = !mirrors; if (mirrors) fresh = false; command(31, mirrors ? 1 : 0) }
     }
@@ -97,7 +80,6 @@ Item {
     onAndroidStageChanged: { fresh = androidStage === 6; offer(); if (androidStage !== 6 && page === "aa") page = "android" }
     onAndroidPictureChanged: if (!androidPicture && page === "aa") page = "android"      // left in the phone's own menu
     onShowingChanged: if (showing) page = "home"
-    function go(site) { page = "web"; browser.open(site) }
     onFullChanged: if (!full) { page = "home"; command(2, 0) } else if (!greeted) { greeted = true; if (wants(3)) greeting.restart(); offer() } else offer()      // so the app always opens on its dashboard
 
     property bool greeted: false                  // once for each start: the headlamps come on, then the car, then the rest
@@ -183,11 +165,11 @@ Item {
                 Text { objectName: "date"; text: carPage.summary || Qt.formatDate(plane.now, "dddd d MMMM"); color: theme.text2; font.pixelSize: 24 }
             }
             Round { objectName: "setupKey"; x: parent.width - 21 - width; y: 15; bare: true; visible: plane.full && plane.page === "home"; name: "Settings"; picture: "setup"; onTapped: plane.openTab(plane.tab) }
-            Round { objectName: "back"; x: 14; y: 14; bare: true; visible: plane.full && plane.page !== "home" && plane.page !== "web"; name: "Dashboard"; picture: "back"; onTapped: plane.page = plane.page === "town" ? plane.townFor : "home" }
+            Round { objectName: "back"; x: 14; y: 14; bare: true; visible: plane.full && plane.page !== "home"; name: "Dashboard"; picture: "back"; onTapped: plane.page = "home" }
             Text {
                 objectName: "heading"
                 x: 92; y: 32; visible: plane.full && text !== ""
-                text: ({ "setup": "Settings", "wheel": "Settings", "android": "Android Auto", "aa": "Android Auto", "game": "Lights off", "weather": "Weather", "fuel": "Fuel prices", "town": "Your town" })[plane.page] || ""
+                text: plane.page === "setup" || plane.page === "wheel" ? "Settings" : ""
                 color: theme.text; font.pixelSize: 30
             }
             Text { objectName: "dateSmall"; x: parent.width - width - 36; y: 38; visible: plane.full && plane.page !== "home" && plane.page !== "web"; text: Qt.formatTime(plane.now, "hh:mm"); color: theme.text2; font.pixelSize: 24 }
@@ -196,19 +178,6 @@ Item {
                 id: board
                 anchors.fill: parent
                 visible: plane.full && plane.page === "home"
-                Repeater {
-                    model: [["weather", online.weather ? online.sky[0] : "partly", online.weather ? online.degrees + "  " + online.sky[1] : "Weather"],
-                            ["fuel", "pump", online.near.length ? online.near[0][2].toFixed(1) + "p" : "Fuel"]]
-                    Rectangle {
-                        objectName: modelData[0] + "Tile"
-                        visible: plane.wants(index + 1)
-                        x: index ? parent.width - width - 24 : 24; y: 92; width: words.width + 88; height: 60; radius: 30
-                        color: wordsPress.pressed ? theme.line : theme.card
-                        Image { x: 16; anchors.verticalCenter: parent.verticalCenter; width: 40; height: 40; source: modelData[1] + theme.end }
-                        Text { id: words; x: 66; anchors.verticalCenter: parent.verticalCenter; text: modelData[2]; color: theme.text; font.pixelSize: 24 }
-                        MouseArea { id: wordsPress; anchors.fill: parent; anchors.margins: -8; onClicked: plane.page = modelData[0] }
-                    }
-                }
                 Text {
                     objectName: "note"
                     x: 54; width: parent.width - 108; y: 542 - height; visible: text !== ""
@@ -260,12 +229,12 @@ Item {
                             x: 8 + index * room; y: 8; width: room; height: 108
                             Rectangle { anchors.fill: parent; radius: 26; visible: appPress.pressed; color: theme.line }
                             Image { anchors.horizontalCenter: parent.horizontalCenter; y: 18; width: 42; height: 42; source: plane.all[modelData][1] + theme.end }
-                            Rectangle { x: parent.width / 2 + 23; y: 16; width: 10; height: 10; radius: 5; color: theme.good; visible: modelData === "wheel" && plane.map > 0 || modelData === "android" && plane.androidStage === 6 }
+                            Rectangle { x: parent.width / 2 + 23; y: 16; width: 10; height: 10; radius: 5; color: theme.good; visible: plane.map === 5 && plane.display === 2 && !plane.mapQuiet }
                             Text { anchors.horizontalCenter: parent.horizontalCenter; y: 72; text: plane.all[modelData][0]; color: theme.text2; font.pixelSize: 19 }
                             MouseArea {
                                 id: appPress
                                 anchors.fill: parent
-                                onClicked: if (modelData === "news") plane.go("https://www.bbc.co.uk/news"); else if (modelData === "wiki") plane.go("https://en.m.wikipedia.org/wiki/Main_Page"); else if (modelData === "android") { if (!plane.android || plane.android < 0) plane.command(30, 1); plane.page = plane.androidStage === 6 ? "aa" : "android" } else plane.page = modelData
+                                onClicked: plane.page = "wheel"
                             }
                         }
                     }
@@ -312,40 +281,13 @@ Item {
                     }
                     Rectangle { y: parent.height; width: parent.width; height: 1; color: theme.line; opacity: .6 }
                 }
-                Toggle { objectName: "welcome"; name: "Welcome"; last: true; detail: "The headlamps come on when the app opens"; on: plane.wants(3); onTapped: plane.choose(3, on ? 0 : 1) }
             }
             Panel {
                 y: 190; visible: plane.full && plane.page === "setup" && plane.tab === 1
-                Toggle { objectName: "wantWeather"; name: "Weather"; detail: "Above the car"; on: plane.wants(1); onTapped: plane.choose(1, on ? 0 : 1) }
-                Toggle { objectName: "wantFuel"; name: "Fuel prices"; detail: "Above the car"; on: plane.wants(2); onTapped: plane.choose(2, on ? 0 : 1) }
-                Item {
-                    objectName: "shortcuts"
-                    width: parent.width; height: 336
-                    Text { y: 11; text: "Shortcuts"; color: theme.text; font.pixelSize: 26 }
-                    Grid {
-                        y: 56; columns: 3; spacing: 10
-                        Repeater {
-                            model: Object.keys(plane.all)
-                            Item {
-                                objectName: "pick" + modelData
-                                property int at: plane.apps.indexOf(modelData)
-                                width: (640 - 20) / 3; height: 128
-                                Rectangle { anchors.fill: parent; radius: 26; color: theme.card }
-                                Rectangle { anchors.fill: parent; radius: 26; color: "transparent"; border.width: 3; border.color: theme.text; visible: parent.at >= 0 }
-                                Image { anchors.horizontalCenter: parent.horizontalCenter; y: 24; width: 42; height: 42; opacity: parent.at < 0 ? .45 : 1; source: plane.all[modelData][1] + theme.end }
-                                Text { anchors.horizontalCenter: parent.horizontalCenter; y: 80; text: plane.all[modelData][0]; color: parent.at < 0 ? theme.text2 : theme.text; font.pixelSize: 22 }
-                                Text { x: parent.width - width - 18; y: 14; visible: parent.at >= 0; text: parent.at + 1; color: theme.text; font.pixelSize: 22 }
-                                MouseArea { anchors.fill: parent; onClicked: plane.flip(modelData) }
-                            }
-                        }
-                    }
-                }
-            }
-            Text {
-                objectName: "homeNote"
-                x: 40; y: 742; width: parent.width - 80; visible: plane.full && plane.page === "setup" && plane.tab === 1
-                color: theme.text2; font.pixelSize: 24; wrapMode: Text.WordWrap
-                text: "The numbers are the order on the home page. To move one to the end, turn it off and on again."
+                Stop { name: "iPhone"; detail: plane.car === 2 ? "Connected" : "No active connection"; action: "Settings"; onTapped: plane.openTab(2) }
+                Stop { name: "Wheel map"; detail: plane.mapQuiet ? "No new decoder activity for 3 s" : plane.display === 2 ? "Map layer selected" : plane.map > 0 ? "Waiting for map layer" : "Off or unavailable"; action: "Settings"; onTapped: plane.openTab(3) }
+                Stop { name: "Centre display"; detail: "Redraw requests since launch — " + plane.drawRetries }
+                Stop { name: "Lysview Dual"; detail: "2.0.2-D04 • private review; vehicle untested"; last: true }
             }
             Panel {
                 y: 190; visible: plane.full && plane.page === "setup" && plane.tab === 2
@@ -369,12 +311,6 @@ Item {
                     name: "Live CarPlay"; last: false
                     detail: plane.live === 1 ? "Asking the iPhone for its picture" : plane.live < 0 ? plane.why : plane.car === 2 ? "Ready" : "Needs the iPhone"
                 }
-                Stop {
-                    objectName: "androidStop"; last: true
-                    name: "Android Auto"; reached: plane.androidStage === 6
-                    detail: plane.androidStage === 6 ? "Connected" : plane.android > 0 ? "On" : "Off"
-                    action: "Open"; onTapped: plane.page = "android"
-                }
             }
             Panel {
                 y: 190; visible: plane.full && plane.page === "setup" && plane.tab === 4
@@ -383,7 +319,6 @@ Item {
                     name: "Doors, windows and tyres"; detail: !carPage.there ? "No word from the car yet" : carPage.known ? "Known. Wrong? Shut all, set again." : "Shut everything first, then set it."
                     action: carPage.there ? carPage.known ? "Set again" : "Set" : ""; onTapped: plane.command(8, 1)
                 }
-                Stop { objectName: "townStop"; name: "Your town"; detail: online.part[4] || "Not chosen. For weather and fuel."; action: online.part[4] ? "Change" : "Choose"; onTapped: { plane.townFor = "setup"; plane.page = "town" } }
                 Stop { objectName: "pictureStop"; name: "Picture of the car"; last: true; reached: plane.picture > 0; detail: plane.picture ? "Your own" : "The app's. Your own comes from a USB stick." }
             }
             Panel {
@@ -392,8 +327,8 @@ Item {
                 Toggle {
                     objectName: "map"
                     name: "iPhone's map"; on: plane.map > 0; onTapped: plane.command(7, on ? 0 : plane.kind + 1)
-                    reached: plane.map === 5
-                    detail: plane.map === 5 ? (plane.display === -1 ? "No other screen was found." : "On")
+                    reached: plane.map === 5 && plane.display === 2 && !plane.mapQuiet
+                    detail: plane.map === 5 ? (plane.mapQuiet ? "No new decoder activity for 3 s" : plane.display === 2 ? "Map layer selected" : "Waiting for the driver display")
                           : ["Off", "On. Connect the iPhone.", "Unplug the iPhone and connect it again.", "Asking the iPhone for its map.", "The iPhone sends no map."][plane.map]
                           || ["The iPhone did not connect with it.", "The car's CarPlay program is out of reach.", "This car has another CarPlay program.", "The car has no second video decoder free."][-1 - plane.map]
                 }
@@ -417,9 +352,6 @@ Item {
                 color: theme.text2; font.pixelSize: 24; wrapMode: Text.WordWrap
                 text: "Work in progress. It may stutter, freeze or stop CarPlay. If it does, turn it off. Show the car's own map behind the wheel first: this takes its place."
             }
-            Weather { objectName: "weatherPage"; anchors.fill: parent; visible: plane.full && plane.page === "weather"; onPlaceAsked: { plane.townFor = "weather"; plane.page = "town" } }
-            Fuel { objectName: "fuelPage"; anchors.fill: parent; visible: plane.full && plane.page === "fuel"; onPlaceAsked: { plane.townFor = "fuel"; plane.page = "town" } }
-            Town { objectName: "townPage"; anchors.fill: parent; visible: plane.full && plane.page === "town"; onDone: plane.page = plane.townFor }
             Car {
                 id: carPage
                 objectName: "carPage"
@@ -428,41 +360,10 @@ Item {
                 says: plane.carSays
                 onLearn: plane.command(8, 1)
             }
-            Android {
-                id: androidPage
-                objectName: "androidPage"
-                anchors.fill: parent
-                visible: plane.full && (plane.page === "android" || plane.page === "aa")
-                state_: plane.android; stage: plane.androidStage; bad: plane.androidBad; map: plane.androidMap; fps: plane.androidFps; size: plane.androidSize
-                head: plane.androidHead; detail: plane.androidDetail; phone: plane.androidName; asked: plane.page === "aa"
-                onCommand: plane.command(what, value)
-                onShowAsked: plane.page = "aa"
-            }
-            Text {
-                objectName: "score"
-                x: 36; y: 112; width: parent.width - 72; visible: plane.full && plane.page === "game"
-                color: theme.text2; font.pixelSize: 24
-                text: game.won ? "All off after " + game.moves + " taps." : "A tap also turns the lights next to it. Taps: " + game.moves
-            }
-            Lights {
-                id: game
-                objectName: "game"
-                x: 24; y: 166; width: parent.width - 48; height: 550
-                visible: plane.full && plane.page === "game"
-            }
-            Browser {
-                id: browser
-                objectName: "browser"
-                anchors.fill: parent
-                visible: plane.full && plane.page === "web"
-                state_: plane.webState; progress: plane.webProgress; typing: plane.webTyping === 1; url: plane.webUrl; title: plane.webTitle
-                onCommand: plane.command(what, value)
-                onLeaveAsked: plane.page = "home"
-            }
             Text {
                 x: 40; y: 116; width: 330; visible: !plane.full
                 color: theme.text2; font.pixelSize: 28; wrapMode: Text.WordWrap
-                text: plane.car === 2 ? "The iPhone is connected." : plane.car < 0 ? "This car's CarPlay cannot be used." : plane.androidStage === 6 ? "Android Auto is connected." : "Connect the iPhone for CarPlay."
+                text: plane.car === 2 ? "The iPhone is connected." : plane.car < 0 ? "This car’s CarPlay cannot be used." : "Connect the iPhone for CarPlay."
             }
             Text {
                 objectName: "next"
@@ -475,7 +376,6 @@ Item {
                 id: keys
                 x: 24; spacing: 12
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 24
-                Key { objectName: "newGame"; visible: plane.full && plane.page === "game"; width: box.width - 48; label: "New game"; strong: game.won; onTapped: game.begin() }
                 Key { objectName: "open"; visible: !plane.full; width: box.width - 48; label: "Open full view"; strong: true; onTapped: plane.fullScreenAsked() }
             }
             }

@@ -32,7 +32,7 @@ extern "C" int ihu_main(void)
   g_data = data;
   first_start();
   args_get(&args);
-  LOG("[view] " APP_NAME " " APP_VERSION " in %S, %d arguments: %S; ihu_main at %x", dir, args.argc - 1, ihu_cmdline ? ihu_cmdline : L"(none)", (unsigned)ihu_main);
+  LOG("[view] " APP_VERSION " (" APP_NAME ") in %S, %d arguments: %S; ihu_main at %x", dir, args.argc - 1, ihu_cmdline ? ihu_cmdline : L"(none)", (unsigned)ihu_main);
 #ifdef CARPLAY_ONLY
   if (!has_mark(L"full")) keep_mark(L"full", 1);           /* always the full size: there is no button for it */
 #else

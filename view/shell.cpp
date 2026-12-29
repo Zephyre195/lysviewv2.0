@@ -4,54 +4,57 @@
  * From SPAppstore, view/shell.cpp, by way of SensusAuto and SensusMirror. The sequence follows sls13n's sensus-sdk.
  *
  * Built with ihu/toolchain.py and no Qt headers, so the object that receives Qt signals has its
- * meta-object written out by hand below (what moc would generate for a class with a signal and seven slots). */
+ * meta-object written out by hand below (what moc would generate for a class with a signal and eight slots). */
 #include "view.h"
 #include "web.h"
+#include "draw_watch.h"
 #include "../auto/link.h"
 
 /* ---- meta-object of ViewShell ------------------------------------------------ */
 
 static const struct {
-  QByteArrayData data[10];
-  char chars[71];
+  QByteArrayData data[11];
+  char chars[85];
 } shell_strings = {
   { /* offset = where the text starts, counted from its own entry */
-    { -1, 9, 0, 10 * 16 - 0 * 16 + 0 },       /* 0 "ViewShell" */
-    { -1, 6, 0, 10 * 16 - 1 * 16 + 10 },      /* 1 "onWill" */
-    { -1, 0, 0, 10 * 16 - 2 * 16 + 17 },      /* 2 "" */
-    { -1, 5, 0, 10 * 16 - 3 * 16 + 18 },      /* 3 "onDid" */
-    { -1, 7, 0, 10 * 16 - 4 * 16 + 24 },      /* 4 "onFrame" */
-    { -1, 6, 0, 10 * 16 - 5 * 16 + 32 },      /* 5 "onFull" */
-    { -1, 9, 0, 10 * 16 - 6 * 16 + 39 },      /* 6 "onCommand" */
-    { -1, 6, 0, 10 * 16 - 7 * 16 + 49 },      /* 7 "onDraw" */
-    { -1, 4, 0, 10 * 16 - 8 * 16 + 56 },      /* 8 "came" */
-    { -1, 9, 0, 10 * 16 - 9 * 16 + 61 },      /* 9 "onPicture" */
+    { -1, 9, 0, 11 * 16 - 0 * 16 + 0 },       /* 0 "ViewShell" */
+    { -1, 6, 0, 11 * 16 - 1 * 16 + 10 },      /* 1 "onWill" */
+    { -1, 0, 0, 11 * 16 - 2 * 16 + 17 },      /* 2 "" */
+    { -1, 5, 0, 11 * 16 - 3 * 16 + 18 },      /* 3 "onDid" */
+    { -1, 7, 0, 11 * 16 - 4 * 16 + 24 },      /* 4 "onFrame" */
+    { -1, 6, 0, 11 * 16 - 5 * 16 + 32 },      /* 5 "onFull" */
+    { -1, 9, 0, 11 * 16 - 6 * 16 + 39 },      /* 6 "onCommand" */
+    { -1, 6, 0, 11 * 16 - 7 * 16 + 49 },      /* 7 "onDraw" */
+    { -1, 4, 0, 11 * 16 - 8 * 16 + 56 },      /* 8 "came" */
+    { -1, 9, 0, 11 * 16 - 9 * 16 + 61 },      /* 9 "onPicture" */
+    { -1, 13, 0, 11 * 16 - 10 * 16 + 71 },    /* 10 "onContextLost" */
   },
-  "ViewShell\0onWill\0\0onDid\0onFrame\0onFull\0onCommand\0onDraw\0came\0onPicture"
+  "ViewShell\0onWill\0\0onDid\0onFrame\0onFull\0onCommand\0onDraw\0came\0onPicture\0onContextLost"
 };
 
 static const unsigned shell_data[] = {
   7,        /* revision */
   0,        /* class name */
   0, 0,     /* class info */
-  8, 14,    /* methods: count, offset */
+  9, 14,    /* methods: count, offset */
   0, 0,     /* properties */
   0, 0,     /* enums */
   0, 0,     /* constructors */
   0,        /* flags */
   1,        /* signal count */
   /* the signal, which has to be first: name, argc, parameters, tag, flags (public signal) */
-  8, 0, 54, 2, 0x06,
+  8, 0, 59, 2, 0x06,
   /* slots: the same, flags (public slot) */
-  1, 0, 55, 2, 0x0a,
-  3, 0, 56, 2, 0x0a,
-  4, 0, 57, 2, 0x0a,
-  5, 0, 58, 2, 0x0a,
-  6, 0, 59, 2, 0x0a,
-  7, 0, 60, 2, 0x0a,
-  9, 0, 61, 2, 0x0a,
+  1, 0, 60, 2, 0x0a,
+  3, 0, 61, 2, 0x0a,
+  4, 0, 62, 2, 0x0a,
+  5, 0, 63, 2, 0x0a,
+  6, 0, 64, 2, 0x0a,
+  7, 0, 65, 2, 0x0a,
+  9, 0, 66, 2, 0x0a,
+  10, 0, 67, 2, 0x0a,
   /* parameters: return type only (QMetaType::Void) */
-  43, 43, 43, 43, 43, 43, 43, 43,
+  43, 43, 43, 43, 43, 43, 43, 43, 43,
   0
 };
 
@@ -117,8 +120,8 @@ public:
     id = QObject::qt_metacall(c, id, a);
     if (id < 0) return id;
     if (c == QMetaObject::InvokeMetaMethod) {
-      if (id < 8) shell_static_metacall(this, c, id, a);
-      id -= 8;
+      if (id < 9) shell_static_metacall(this, c, id, a);
+      id -= 9;
     }
     return id;
   }
@@ -160,9 +163,12 @@ public:
   void onPicture()
   {
     __atomic_store_n(&coming, 0, __ATOMIC_SEQ_CST);
-    if (shown && allowed && seen != video_pictures) { seen = video_pictures; view->quickWindow()->update(); }
+    unsigned pictures = __atomic_load_n(&video_pictures, __ATOMIC_SEQ_CST);
+    if (shown && allowed && seen != pictures) { seen = pictures; view->quickWindow()->update(); }
     if (android_shown && allowed && android_seen != android_pictures()) { android_seen = android_pictures(); view->quickWindow()->update(); }
   }
+
+  void onContextLost() { screen_context_lost(); }
 
   /* On the decoder's thread. One signal at a time is on its way: where the window is slower than the phone, it draws the newest picture. */
   void came() { if (!__atomic_exchange_n(&coming, 1, __ATOMIC_SEQ_CST)) QMetaObject::activate(this, &shell_meta, 0, 0); }
@@ -191,26 +197,6 @@ public:
     else if (what == 21 && v >= 0 && v <= 3) gauge_set(v);
     else if (what == 22 && v >= 0) accent_set(v);
     else if (what == 44) map_way(v != 0);
-    else if (what == 30) android_set(v);
-    else if (what == 31) { android_page = v != 0; show(); }
-    else if (what == 32) android_command(LINK_RETRY, 0);
-    else if (what == 33) android_command(LINK_FPS, v);
-    else if (what == 34) android_command(LINK_SIZE, v);
-    else if (what == 35) android_command(LINK_LIVE_MAP, v);
-    else if (what == 36) android_command(LINK_DARE, 0);
-    else if (what == 37 && v >= 1 && v <= 3) android_command(LINK_KEY, v);
-    else if (what == 40) online_keep(0, v);
-    else if (what == 45) online_keep(1, v);
-    else if (what == 41) { online_road(view->engine()); online_ask(v); set("granted", online_granted); }
-    else if (what >= 60 && what <= 63) android_command(LINK_FINGER + what - 60, v);
-    else if (what >= WEB_OPEN && what <= WEB_HEIGHT) {
-      if (what == WEB_OPEN && v) online_beat(0);
-      if (what == WEB_OPEN && v != 0) web_height = v;
-      if (what == WEB_HEIGHT) web_height = v;
-      web_command_in(what, what == WEB_OPEN && v ? 1 : v);
-      if (what == WEB_OPEN) { web_open = v != 0; web_command_in(WEB_HEIGHT, web_height); }
-      if (what == WEB_OPEN || what == WEB_HEIGHT) show();
-    }
   }
 
   /* the QML is there: show the window if the unit already gave the app its place */
@@ -286,6 +272,7 @@ protected:
     if (allowed && !frames && ++blank % 8 == 0) {
       LOG("[view] no frame drawn yet: the window is shown again");
       view->window()->hide();
+      screen_refresh();
       view->window()->show();
       view->window()->requestActivate();
       if (blank < 40) ticks = 24;
@@ -294,34 +281,38 @@ protected:
   }
 
 private:
-  /* a hundred times a second: whether what is shown has changed, and the browser, which is another program. Five times a second: how things
-   * stand. The phone's pictures do not wait for this: see onPicture */
+  /* Offline dashboard. Retain the normal CarPlay and camera timing. */
+#ifndef CARPLAY_ONLY
+  DrawWatch centreWatch;
+  unsigned lastMapCount = 0, lastMapChange = 0;
+  bool watchingMap = false;
+#endif
   void onBeat()
   {
     if (shown != (last.layoutState == 4 && carplay_live == LIVE_YES ? carplay_w * 4096 + carplay_h : 0)) show();
-    if (!video_came) onPicture();                      /* only where its signal could not be connected */
-    web_beat();
-    online_beat(!web_open);
-    if (web_shown != (web_open && last.layoutState == 4 && !shown && web_state >= WEB_LOADING)) show();
-    if (web_shown && allowed && web_seen != web_picture()) { web_seen = web_picture(); view->quickWindow()->update(); }
-    if (android_shown != android_picture()) show();
+    if (!__atomic_load_n(&video_came, __ATOMIC_SEQ_CST)) onPicture();      /* only where its signal could not be connected */
     if (opened && allowed && !changing && GetTickCount() - opened >= OPEN_MS) onFull();
     if (beats++ % 20) return;
     comeBack();
-    set("webState", web_state); set("webProgress", web_progress()); set("webTyping", web_typing());
-    const u16 *url = 0, *title = 0;
-    unsigned text = web_text(&url, &title);
-    if (text != web_words && url) { web_words = text; set_text("webUrl", url); set_text("webTitle", title); }
+#ifndef CARPLAY_ONLY
+    // Diagnostic only. Silence can also mean the phone is showing a static scene.
+    unsigned now = GetTickCount(), count = __atomic_load_n(&map_pictures, __ATOMIC_SEQ_CST);
+    bool observe = map_state == MAP_LIVE && display_state == DISPLAY_MAP && !carplay_busy;
+    if (!observe || !watchingMap || count != lastMapCount) lastMapChange = now;
+    watchingMap = observe;
+    lastMapCount = count;
+    set("mapQuiet", observe && now - lastMapChange >= 3000u);
+    bool visible = allowed && shown && !changing && !carplay_busy && carplay_link == LINK_PHONE && carplay_live == LIVE_YES;
+    if (centreWatch.sample(now, visible, __atomic_load_n(&video_pictures, __ATOMIC_SEQ_CST), screen_drawn)) {
+      screen_refresh();
+      view->quickWindow()->update();
+    }
+    set("drawRetries", (int)centreWatch.retries);
+#endif
     set("car", carplay_link); set("size", carplay_size); set("live", carplay_live);
     set("display", display_state); set("map", map_state); set("kind", map_kind); set("chip", map_chip); set("look", look_state); set("gauge", gauge_on); set("accent", accent_state); set("picture", own_picture);
-    if (beats % 100 == 1) { car_beat(); set_ascii("carSays", car_says); place_beat(); set_ascii("at", online_at); }
-    set("granted", online_granted);
+    if (beats % 100 == 1) { car_beat(); set_ascii("carSays", car_says); }
     gauge_beat();
-    android_beat();
-    android_look(&android);
-    set("android", android_state); set("androidStage", android.stage); set("androidPicture", android.projecting); set("androidBad", android.video_bad);
-    set("androidMap", android.map ? android.map_held ? 2 : 1 : 0); set("androidFps", android.fps); set("androidSize", android.size);
-    set_ascii("androidHead", android.head); set_ascii("androidDetail", android.detail); set_ascii("androidName", android.phone);
   }
 
   bool android_picture() const { return last.layoutState == 4 && !shown && android_page && android.projecting && !android.video_bad && android_pictures(); }
@@ -342,6 +333,7 @@ private:
       HANDLE h = CreateFileW(plain_mark, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
       if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
     }
+    screen_refresh();
     view->window()->show();
     view->window()->requestActivate();
   }
@@ -389,7 +381,6 @@ public:
   bool by_car = false;
 private:
   unsigned opened = 0;                                 /* since when it is small and wants to be full, 0: it does not */
-  unsigned web_seen = 0, web_words = 0;
   bool android_page = false, android_shown = false;    /* the page for its picture is open; the picture is there */
   unsigned android_seen = 0;
   link_state android = link_state();
@@ -407,6 +398,7 @@ static void shell_static_metacall(QObject *o, QMetaObject::Call c, int id, void 
   else if (id == 5) s->onCommand(a);
   else if (id == 6) screen_draw();                     /* on Qt's drawing thread: touches nothing of the object */
   else if (id == 7) s->onPicture();
+  else if (id == 8) s->onContextLost();
   else if (id == 0) QMetaObject::activate(o, &shell_meta, 0, 0);
 }
 
@@ -453,9 +445,12 @@ ViewShell *shell_start(QQuickView *view)
   shell_meta.d.superdata = qobject_meta_import;
   ViewShell *shell = new (ihu_alloc(sizeof(ViewShell) + 64)) ViewShell(view, sysui);
   the_shell = shell;
-  if (link_signal(shell, "2came()", shell, "1onPicture()", "a new picture", Qt::QueuedConnection)) video_came = picture_came;      /* queued: from the decoder's thread to the window's */
+  if (link_signal(shell, "2came()", shell, "1onPicture()", "a new picture", Qt::QueuedConnection)) __atomic_store_n(&video_came, picture_came, __ATOMIC_SEQ_CST);      /* queued: from the decoder's thread to the window's */
   link_signal(view->object(), "2frameSwapped()", shell, "1onFrame()", "frameSwapped");
-  if (screen_start()) link_signal(view->object(), "2afterRendering()", shell, "1onDraw()", "afterRendering", Qt::DirectConnection);
+  if (screen_start()) {
+    link_signal(view->object(), "2afterRendering()", shell, "1onDraw()", "afterRendering", Qt::DirectConnection);
+    link_signal(view->object(), "2sceneGraphInvalidated()", shell, "1onContextLost()", "sceneGraphInvalidated", Qt::DirectConnection);
+  }
   if (sysui) {
     link_signal(sysui->object(), "2notifyWillSetWidgetState()", shell, "1onWill()", "notifyWillSetWidgetState");
     link_signal(sysui->object(), "2notifyDidSetWidgetState()", shell, "1onDid()", "notifyDidSetWidgetState");

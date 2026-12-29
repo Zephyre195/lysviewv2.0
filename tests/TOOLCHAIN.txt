@@ -1,0 +1,20 @@
+D04 component-test toolchain used for this review
+
+Python: CPython 3.13.1
+Compiler: Apple clang 21.0.0 (clang-2100.1.1.101)
+Target reported by clang: x86_64-apple-darwin25.6.0
+
+The component tests use Python's standard library and host clang/clang++ only.
+AddressSanitizer, UndefinedBehaviorSanitizer, and ThreadSanitizer are compiler
+runtime features. No third-party Python test dependencies are required.
+
+Target build dependency pins:
+  ziglang==0.14.1
+  Pillow==13.0.0
+  certifi==2026.11.20 (present in supplied environment; not used by D04 build)
+
+The supplied, preinstalled build environment provides these exact versions.
+The D04 build uses ziglang 0.14.1, Pillow 13.0.0, and Python 3.13.1 without
+changing that environment. certifi is not a D04 build dependency because the
+package no longer includes a CA bundle. build-requirements.txt records only
+the dependencies the build actually imports.

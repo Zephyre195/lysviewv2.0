@@ -90,7 +90,9 @@ const u8 *video_take(const u8 **uv, int *w, int *h, int *fresh);
 /* ---- screen.c ---- */
 int screen_start(void);
 enum { SCREEN_PHONE, SCREEN_WEB, SCREEN_ANDROID };
+void screen_refresh(void);
 void screen_place(int x, int y, int w, int h, int whose);
+void screen_context_lost(void);
 void screen_draw(void);
 extern volatile unsigned screen_drawn;
 

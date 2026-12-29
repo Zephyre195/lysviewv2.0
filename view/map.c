@@ -266,7 +266,8 @@ void map_beat(u32 now, int session)                    /* session: 3, 4: an iPho
     if (!live && display_state == DISPLAY_MAP) display_show(0);
   }
   if (stream && now - taken >= 8) { taken = now; take(now); }
-  if (running && map_pictures - pictures_told >= 1000) { pictures_told = map_pictures; LOGD("[map] %u pictures", pictures_told); }
+  unsigned pictures = __atomic_load_n(&map_pictures, __ATOMIC_SEQ_CST);
+  if (running && pictures - pictures_told >= 1000) { pictures_told = pictures; LOGD("[map] %u pictures", pictures_told); }
 }
 
 int map_wanted(void) { return on; }
