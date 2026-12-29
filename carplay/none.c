@@ -1,8 +1,20 @@
 /* none.c - Lysview CarPlay is Lysview's window and its CarPlay, and nothing else. What the shared files of ../view call of the rest is
- * empty here: Android Auto, the browser, the dashboard's data. */
+ * empty here: the driver display, the iPhone's second map, Android Auto, the browser, the dashboard's data. */
 #include "unit.h"
 #include "web.h"
 #include "../auto/link.h"
+
+volatile int map_state, map_kind, map_chip;
+void map_set(int on, int kind) { (void)on; (void)kind; }
+void map_was_on(int kind) { (void)kind; }
+void map_beat(u32 now, int session) { (void)now; (void)session; }
+void map_gone(void) {}
+void map_way(int chip) { (void)chip; }
+int map_wanted(void) { return 0; }
+
+volatile int display_state;
+void display_crashed(void) {}
+void display_show(int what) { (void)what; }
 
 volatile int android_state;
 void android_set(int on) { (void)on; }

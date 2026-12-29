@@ -64,16 +64,26 @@ def program():
         shutil.rmtree(objdir, ignore_errors=True); os.makedirs(objdir)
         flags += ["-DCARPLAY_ONLY", "-I" + view]
         parts = lambda *names: [os.path.join(view, n) for n in names]
-        objects = compile_all(tc.cc, flags, parts("carplay.c", "h264.c", "screen.c", "start.c", "util.c", "video.c") + [os.path.join(APP, "none.c")], objdir) + compile_all(tc.cxx, flags + tc.cxxflags, parts("main.cpp", "shell.cpp"), objdir)
+        objects = compile_all(tc.cc, flags, parts("carplay.c", "h264.c", "screen.c", "start.c", "util.c", "video.c") + [os.path.join(APP, "none.c")], objdir) \
+            + compile_all(tc.cc, flags + ["-mfpu=neon"], parts("convert.c"), objdir) + compile_all(tc.cxx, flags + tc.cxxflags, parts("main.cpp", "shell.cpp"), objdir)
         return [tc.link(CONF["ViewProcess"], objects, ["coredll", "qt"])]
+    # FFmpeg's H.264 decoder for CarPlay's map behind the wheel, unchanged, and what stands in for the rest of FFmpeg. Its files are those Auto.exe uses too
+    soft, ff = os.path.join(HERE, "h264"), os.path.join(HERE, "auto", "third_party", "ffmpeg")
+    decoder = [f for f in sorted(glob.glob(ff + "/lib*/*.c") + glob.glob(ff + "/lib*/arm/*.[cS]")) if not f.endswith(("_template.c", "/neon.S", "/asm.S"))] + [os.path.join(soft, "decoder.c"), os.path.join(soft, "back.S")]
+    objdir = os.path.join(OUT, "h264")
+    shutil.rmtree(objdir, ignore_errors=True); os.makedirs(objdir)
+    decoder = compile_all(tc.cc, ["-I" + soft, "-I" + os.path.join(soft, "libc"), "-I" + ff] + [f for f in flags if not f.startswith("-W")]
+                          + "-w -std=c11 -fno-math-errno -ffunction-sections -fdata-sections -DHAVE_AV_CONFIG_H -mfpu=neon".split(), decoder, objdir)
     for exe, folder, libs, more in ((CONF["ViewProcess"], view, "qt", [os.path.join(web, "firewall.c"), os.path.join(web, "certificates.c")]), ("Web.exe", web, "webqt", [os.path.join(view, "util.c")])):
         tc.cxx_imports(libs, os.path.join(folder, "qt.imports"))
         objdir = os.path.join(OUT, os.path.basename(folder))
         shutil.rmtree(objdir, ignore_errors=True)
         os.makedirs(objdir)
-        c = compile_all(tc.cc, flags, sorted(glob.glob(folder + "/*.c")) + more, objdir)
+        neon = glob.glob(folder + "/convert.c")
+        c = compile_all(tc.cc, flags, sorted(set(glob.glob(folder + "/*.c")) - set(neon)) + more, objdir)
+        if neon: c += compile_all(tc.cc, flags + ["-mfpu=neon"], neon, objdir)
         cxx = compile_all(tc.cxx, flags + tc.cxxflags, sorted(glob.glob(folder + "/*.cpp")), objdir)
-        exes.append(tc.link(exe, c + cxx, ["coredll", libs]))
+        exes.append(tc.link(exe, c + cxx + (decoder if folder == view else []), ["coredll", libs]))
     return exes + [auto_program()]
 
 
