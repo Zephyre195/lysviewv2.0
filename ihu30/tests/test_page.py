@@ -158,6 +158,11 @@ for i in 1, 2:
     tap("picture%d" % (3 - i)); did("the other one takes its place", (20, 3 - i)); tap("picture%d" % i); did("a second tap asks for the usual one", (20, 0))
 check("an IHU 3.2 says which size", "1122 x 1284" in part("picture2").property("detail")); tell(choice=1, chosen=2); check("a 3.0 its own", "940 x 1080" in part("picture2").property("detail")); look("settings, finer"); tell(chosen=0)
 check("before the first CarPlay there is nothing to tell", "15 seconds" in part("last").property("text")); tell(rate=195, took=28); look("settings, after CarPlay"); check("then it says how it went", "19.5 pictures a second" in part("last").property("text") and "28 ms" in part("last").property("text")); tell(took=0); check("or that the car's decoder did it", "car's decoder" in part("last").property("text")); look("settings, hardware"); tell(took=28)
+tell(choice=0); look("settings, 3.2"); check("a 3.2 has no map there", not part("driverMap").isVisible()); tell(choice=1); check("a 3.0 has it, and it is off", part("driverMap").isVisible() and not part("driverMap").property("on"))
+tap("driverMap"); did("the switch turns it on", (21, 1))
+for state, says in ((1, "unplug it and connect it again"), (2, "Waiting for its map"), (3, "on its way"), (4, "on the driver display"), (5, "sent no map three times"), (6, "A part of the map is missing"), (7, "cannot be used now"), (8, "Paused: the last times"), (-1, "Nothing was changed"), (-2, "could not be started"), (0, "stays on when the car restarts")):
+    tell(driverMap=state); look("settings, map %d" % state); check("and it says how it goes: " + says, says in part("driverMap").property("detail") and part("driverMap").property("on") == (state > 0), part("driverMap").property("detail"))
+tell(driverMap=1); tap("driverMap"); did("and off", (21, 0)); tell(driverMap=0)
 tap("settingsBack"); look("home, after CarPlay"); check("the home screen too", part("homePage").isVisible() and part("rateNumber").property("text") == "20")
 # ---- the owner's picture of the car, from a stick ----
 mine = os.path.join(os.path.dirname(PKG), "data", "car.png"); os.makedirs(os.path.dirname(mine), exist_ok=True)

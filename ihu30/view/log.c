@@ -67,6 +67,7 @@ static LONG on_crash(void **info)
   static char t[900];
   const DWORD *r = info[0], *c = info[1];              /* EXCEPTION_RECORD; CONTEXT: flags, r0 to r12, sp, lr, pc, psr */
   DWORD put;
+  if (r[0] >> 28 == 0xC) dim_crash();                  /* first, as the rest may not come to its end */
   if (count++ > 5 || out == INVALID_HANDLE_VALUE) return 0;
   int n = fmt(t, sizeof t, "\r\nERROR [crash] code %x at %x, address %x %x\r\n", r[0], r[3], r[4] ? r[5] : 0, r[4] > 1 ? r[6] : 0);
   for (int i = 1; i <= 17; i++) n += fmt(t + n, (int)sizeof t - n, "%s=%x ", i == 14 ? "sp" : i == 15 ? "lr" : i == 16 ? "pc" : i == 17 ? "psr" : i > 10 ? "r1+" : "r", c[i]);
@@ -116,6 +117,15 @@ static u32 size_of(const wchar_t *path, u32 *points)   /* 0: not there. points: 
   CloseHandle(h);
   return n;
 }
+static void take_map(const wchar_t *stick)              /* a DipoClient.dll that map.c does not know */
+{
+  static u32 have;
+  wchar_t from[300], to[360];
+  wsprintfW(from, L"%slibrary.bin", g_data); wsprintfW(to, L"\\%s\\lysview\\library.bin", stick);
+  u32 n = size_of(from, 0);
+  if (n < have) have = 0;                              /* a new one */
+  if (n > have) copy_path(from, to, &have);
+}
 static void take_photo(const wchar_t *stick)
 {
   static const wchar_t *const names[] = { L"car.png", L"car.jpg" };
@@ -155,6 +165,7 @@ void log_export(void)
     wsprintfW(p, L"\\%s\\lysview", e.cFileName);
     if (GetFileAttributesW(p) == 0xFFFFFFFFu) continue;         /* not one of ours: leave it alone */
     take_photo(e.cFileName);
+    take_map(e.cFileName);
     wsprintfW(p, L"\\%s\\lysview\\log.txt", e.cFileName);
     copy_path(file, p, &on_stick);
     for (int i = 1; i <= RUNS && run > i && !old_sent; i++) {    /* the runs before too: the iPhone and the stick can share one socket, so the run that matters is often over */

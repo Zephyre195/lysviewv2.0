@@ -24,6 +24,7 @@ Item {
     signal command(int what, int value)           // 1: the full size, from the iPhone's next connection on; 2: show CarPlay, 0 ends it; 3: a finger comes down on it; 10 to 18: the browser (view/web.h); from 20 on: a setting
     property int chosen: 0                        // how the iPhone is to draw: see Settings.qml
     property int choice: 0                        // 1: an IHU 3.0, which has a decoder of its own for it
+    property int driverMap: 0                     // the map on the driver display, see Settings.qml
     property int rate: 0                          // of the last CarPlay: pictures in ten seconds, and ms that each took; 0: not known
     property int took: 0
     property int photo: 0                         // 1: data/car.png is the owner's own picture of the car
@@ -175,8 +176,10 @@ Item {
                 visible: plane.full && plane.page === "settings"
                 chosen: plane.chosen
                 choice: plane.choice === 1
-                last: plane.rate > 0 ? "The last CarPlay: " + (plane.rate / 10).toFixed(1) + " pictures a second (fewer when little moves)" + (plane.took > 0 ? ", " + plane.took + " ms to decode each" + (plane.choice ? " in software." : ".") : ", by the car's decoder.") : "After 15 seconds of CarPlay it says here how smooth it was."
+                last: plane.rate > 0 ? "Last CarPlay: " + (plane.rate / 10).toFixed(1) + " pictures a second (fewer when little moves)" + (plane.took > 0 ? ", " + plane.took + " ms to decode each" + (plane.choice ? " in software." : ".") : ", by the car's decoder.") : "After 15 seconds of CarPlay it says here how smooth it was."
                 onAsked: plane.command(20, how)
+                map: plane.driverMap
+                onMapAsked: plane.command(21, on ? 1 : 0)
                 onLeaveAsked: plane.page = "home"
             }
             Text {

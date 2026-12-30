@@ -77,6 +77,9 @@ static int poke(u32 at, const void *from, u32 n)
   return 0;
 }
 static int poke_word(u32 at, u32 v) { return poke(at, &v, 4); }
+int dipo_peek(u32 at, void *to, u32 n) { return peek(at, to, n); }
+int dipo_poke(u32 at, const void *from, u32 n) { return poke(at, from, n); }
+HANDLE dipo_process(void) { return dipo; }
 
 typedef struct { DWORD size, usage, id, heap, module, threads, parent; LONG priority; DWORD flags; wchar_t exe[260]; DWORD base, key; } process_entry;
 
@@ -291,15 +294,10 @@ static const u32 *our_size(void)                      /* as chosen, but a 3.0's 
   int as = picture_as;
   return our_sizes[unit && unit->dll ? no_plane || not_as >> as & 1 ? 0 : as == AS_FINE ? 3 : as : as];
 }
-static const u32 *sent_size(u32 rate)                  /* the one the connected iPhone was told, by its picture */
-{
-  const u32 *is_it = our_sizes[rate == 60];
-  for (int i = SIZES; i--; ) if (our_sizes[i][0] == (u32)stream_is.width && (our_sizes[i][5] == rate || is_it[0] != (u32)stream_is.width)) is_it = our_sizes[i];
-  return is_it;
-}
 
 /* The first iPhone after the unit's start is told the size in the settings, which is then noted down for all that follow. From then on the
- * settings only scale touches, so they have to be what the connected iPhone has. */
+ * settings only scale touches: dipo_ui_touch_event divides a finger's place, in points of the screen, by their width and height. So they have to be
+ * the size that the picture is shown in, also when the iPhone sends a finer one. */
 static int size_in(const u32 *v, int n)                /* 1: ours, 0: the unit's, -1: neither */
 {
   for (int i = 0; i < SIZES; i++) if (!memcmp(v, our_sizes[i], 4u * (u32)n)) return 1;      /* also as it was chosen before */
@@ -341,8 +339,8 @@ static int sizes(void)                                 /* does what the page has
     next = wish > 0;
   }
   int to = alone ? next : carplay_w != FULL_W ? has : carplay_h == FULL_H ? 1 : carplay_h == (int)unit_size[1] ? 0 : has;
-  /* a connected iPhone has the size it was told, whatever has been chosen since: its picture says which */
-  const u32 *fits = !to ? unit_size : alone ? our_size() : stream_is.width ? sent_size(has ? v[5] : (u32)graph30_rate) : has ? v : our_size();
+  /* once a connected iPhone's picture is there, the size is for touches alone. The rate stays, to be known by an app that is opened anew */
+  const u32 *fits = !to ? unit_size : alone ? our_size() : stream_is.width ? our_sizes[(has ? v[5] : (u32)graph30_rate) == 60] : has ? v : our_size();
   if (memcmp(v, fits, sizeof v) && !set_settings(fits)) return -1;
   return to ? next ? 2 : 3 : next ? 1 : 0;
 }
@@ -766,6 +764,8 @@ static DWORD worker(void *unused)
     if (ending) {                                      /* the unit's own CarPlay page comes next, perhaps: it needs the unit's size */
       if (ready) put_back();
       if (state) end_live(LIVE_NO);                    /* before the program may end: a call to DiPO.exe that is left half done stops it for good */
+      if (ready && unit->dll && !look()) map_gone();   /* there is nothing left to wait for */
+      map_end();
       ending = 2;
       return 0;
     }
@@ -791,6 +791,7 @@ static DWORD worker(void *unused)
       }
       if (!look()) {
         LOGE("[car] DiPO.exe has ended");
+        map_gone();
         calls = 0; taken = 0; lent = 0; ready = 0; area_was[2] = 0; player_gets = ALL; carplay_link = LINK_NONE; carplay_size = 0;      /* its handle stays open: the other thread may be using it */
         if (state) { state = 0; end_live(LIVE_NO); }
         continue;
@@ -798,6 +799,7 @@ static DWORD worker(void *unused)
       if (state && lent_look()) { changed = GetTickCount(); continue; }
     }
     if (!ready) continue;
+    if (unit->dll) map_beat(now, unit->dll, is.session);
     static int opened;
     if (!opened && carplay_link == LINK_PHONE) { opened = 1; open_ring(); }
     if (!state) {

@@ -62,6 +62,11 @@ static u32 pictures_in, key_in, key_out;               /* numbers of pictures: t
 static volatile u32 failed;                            /* the last one that is broken. Nothing is shown from it on until the next key picture */
 
 static HANDLE worker_is[H264_WORKERS];
+enum { OF_NOBODY, OF_VIDEO, OF_MAP };
+static volatile int owner;                             /* who has ihu30/h264 */
+volatile int map_yields;
+int map_got(const h264_picture *p);                    /* map.c */
+void map_out(int whole);
 static void let_go_of(h264_picture *p) { if (p->of) h264_release(p); p->of = 0; }      /* under lk */
 
 static int pic_w, pic_h, pic_row, newest = -1, showing = -1, is_fresh, picture_mode;
@@ -196,7 +201,7 @@ static int shut(void)
 {
   shut_plane();
   video_opening = 0;
-  if (soft && h264_most) { LOG("[video] closing the decoder, %u pictures were given to it, %u kB; it had %u kB of memory at most", fed, fed_bytes >> 10, h264_most >> 10); h264_close(); h264_most = 0; }
+  if (owner == OF_VIDEO) { LOG("[video] closing the decoder, %u pictures were given to it, %u kB; it had %u kB of memory at most", fed, fed_bytes >> 10, h264_most >> 10); h264_close(); h264_most = 0; map_yields = 0; owner = OF_NOBODY; }
   if (!dec) return 0;
   LOG("[video] closing the decoder, %u pictures were given to it, %u kB", fed, fed_bytes >> 10);
   if (at_state == STATE_RUN && !go_to(STATE_IDLE, "idle")) reached(STATE_IDLE, "idle");
@@ -216,6 +221,15 @@ static int shut(void)
 
 #define TRY(what, call) do { int e_ = (call); LOGD("[video] " what ": %x", e_); if (e_) { LOGE("[video] " what " failed: %x", e_); return 0; } } while (0)
 
+int map_decoder(int open)
+{
+  if (!open) { LOG("[map] closing the decoder; it had %u kB of memory at most", h264_most >> 10); h264_close(); h264_most = 0; owner = OF_NOBODY; return 1; }
+  if (map_yields || !__sync_bool_compare_and_swap(&owner, OF_NOBODY, OF_MAP)) return 0;
+  if (!h264_open(1)) { owner = OF_NOBODY; return 0; }
+  thread_priority(worker_is[0], 252);
+  return 1;
+}
+
 static int open_decoder(int w, int h)
 {
   u32 init[4] = { 16, 0 }, unit[4] = { 16, 0 };
@@ -223,6 +237,9 @@ static int open_decoder(int w, int h)
     fed = fed_bytes = ready_told = 0;
     failed = key_in = key_out = pictures_in;           /* it begins with a key picture */
     int n = cores < 2 ? 1 : 2;
+    map_yields = 1;
+    for (u32 t = GetTickCount(); !__sync_bool_compare_and_swap(&owner, OF_NOBODY, OF_VIDEO); Sleep(5))
+      if (GetTickCount() - t > 6000) { map_yields = 0; LOGE("[video] the map does not give the decoder back"); return 0; }
     if (!h264_open(n) && !h264_open(n = 1)) { LOGE("[video] the decoder cannot be opened"); return 0; }
     int priority = n + 1 >= (int)cores ? 252 : 251;    /* with one processor left or none, all else would wait for them */
     for (int k = 0; k < n; k++) if (!thread_priority(worker_is[k], priority)) LOGE("[video] priority %d is refused, error %u", priority, GetLastError());
@@ -456,6 +473,7 @@ static u32 idle_ms(u32 k) { DWORD v = 0; return idle_time && idle_time(k + 1, &v
 /* The picture is drawn from where the decoder has put it. The rows are longer than the picture is wide */
 int h264_got(const h264_picture *p, unsigned tag, int k)
 {
+  if (owner == OF_MAP) return map_got(p);
   if (p->w != now.cw || p->h != now.ch) { LOGE("[video] picture %u is %dx%d", tag >> 2, p->w, p->h); return -1; }
   h264_hold(p);
   got_now[k] = *p;
@@ -467,6 +485,7 @@ void h264_out(int got, int whole, unsigned tag)
 {
   static u32 sum, most, count, first, idle[4], out_at, undrawn, gaps;      /* undrawn: how many a newer one replaced; gaps: ms from when those came out to the newer one, in all */
   u32 n = tag >> 2, t = GetTickCount();
+  if (owner == OF_MAP) { map_out(whole); return; }
   if (whole > 0 && got < 0) whole = -1;                /* not of the size that was expected */
   if (!(tag & 2)) return;                              /* settings alone: the decoder says that there is no picture in them */
   if (whole < 0) { LOGE("[video] picture %u cannot be shown", n); failed = n; video_broken = 1; }

@@ -61,8 +61,8 @@ extern "C" int ihu_main(void)
   shell_qml_loaded(shell);
   LOG("[view] entering the event loop");
   int rc = QGuiApplication::exec();
+  web_command_in(WEB_OPEN, 0);                         /* first, as the other can take some seconds */
   carplay_end();
-  web_command_in(WEB_OPEN, 0);
   LOG("[view] exit %d", rc);
   Sleep(400);
   return rc;

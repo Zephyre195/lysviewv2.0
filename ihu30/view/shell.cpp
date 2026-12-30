@@ -79,7 +79,7 @@ static void describe(QIVIBuiltInSystemUI *ui, bool collapsed)
 
 static bool same(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
 
-enum { SET_PICTURE = 20 };                               /* the page's command: how the iPhone is to draw, see settings.c */
+enum { SET_PICTURE = 20, SET_MAP };                      /* the page's commands: how the iPhone is to draw, see settings.c; the map on the driver display, see map.c */
 enum { WEB_TOP = 100 };                                  /* where the page begins in the app: below qml/Browser.qml's address line */
 
 /* ---- the handshake --------------------------------------------------------------- */
@@ -144,6 +144,7 @@ public:
     int what = *(int *)a[1], v = *(int *)a[2];
     if (what < WEB_CHAR) LOG("[view] button %d, %d", what, v);      /* not what is typed */
     if (what == SET_PICTURE) { settings_set(v); carplay_resize(); }      /* the next connection of the iPhone is told */
+    else if (what == SET_MAP) map_set(v);
     else if (what == 1) carplay_resize();
     else if (what == 2) carplay_show(v);
     else if (what == 3) carplay_press();
@@ -242,7 +243,7 @@ private:
     if (text != web_words && url) { web_words = text; set_text("webUrl", url); set_text("webTitle", title); }
     static int photo;
     if (photo != car_photo) { photo = car_photo; set("photo", 0); set("photo", 1); }      /* 0 first, so that it is read again */
-    set("chosen", picture_as); set("choice", carplay_choice); set("rate", video_rate); set("took", video_took);
+    set("chosen", picture_as); set("choice", carplay_choice); set("driverMap", map_state); set("rate", video_rate); set("took", video_took);
     set("car", carplay_link); set("size", carplay_size); set("under", carplay_plane); set("live", carplay_live);
   }
 
