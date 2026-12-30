@@ -1,7 +1,7 @@
 # Lysview
 
 <p align="center">
-  <a href="https://northdial.netlify.app"><img src="art/northdial-banner.webp" width="860" alt="Enjoying Lysview? Why not try Northdial? Fullscreen CarPlay for your Volvo and maps in your driver display. Installation help and ongoing support included. northdial.netlify.app"></a>
+  <a href="https://northdial.net"><img src="art/northdial-banner.webp" width="860" alt="Enjoying Lysview? Why not try Northdial? Fullscreen CarPlay for your Volvo and maps in your driver display. Installation help and ongoing support included. northdial.net"></a>
 </p>
 
 <p align="center">
