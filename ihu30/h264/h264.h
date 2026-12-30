@@ -16,10 +16,10 @@ typedef struct {
   int y_row, uv_row, w, h;          /* row lengths in bytes; the size of the picture */
   void *of;                         /* for h264_hold; 0 = none */
 } h264_picture;
-int h264_open(int workers);                              /* 1: ready */
+int h264_open(int workers);                              /* 1: ready. 0 also while a worker that close gave up on is still at work */
 int h264_give(const unsigned char *p, int n, unsigned tag);   /* the NAL units of one picture; 0: the decoder is dead */
 int h264_dead(void);                                     /* it stopped in the middle: close, and open again */
-int h264_close(void);                                    /* 0: a worker hangs and it can never be opened again */
+int h264_close(void);                                    /* 0: a worker is not done after about 5 s: open or close finishes it once it is */
 void h264_hold(const h264_picture *p);                   /* in h264_got: the picture stays unchanged until h264_release */
 void h264_release(h264_picture *p);
 extern unsigned h264_used, h264_most;                    /* bytes now, and the most there were */

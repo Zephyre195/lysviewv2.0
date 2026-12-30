@@ -64,7 +64,7 @@ enum { GRAPH = 1, DEC, REN, BAG, ENUM, DEC_IN, DEC_OUT, REN_IN, REN_MEM, DEC_MEM
 typedef struct thing { void **vt; int kind, refs, at; } thing;
 static thing things[KINDS];
 static struct {
-  int com, made, offer_w, join, only_true, silent, stubborn, second, stops, stop_hangs, slow, unsynced, leak_events, hang, runs[2], style, dest[4], shape[2], told_w, got, in_w, in_h, bad_stream, order_bad;
+  int com, made, offer_w, join, only_true, silent, stubborn, second, stops, stop_hangs, slow, draws, holds, free_at, unsynced, leak_events, hang, runs[2], style, dest[4], shape[2], told_w, got, in_w, in_h, bad_stream, order_bad;
   u32 address, last;
   void *relay, *relay_mem;
   HANDLE events, player;                               /* player: the unit's own one, which has the decoder and the renderer while this is there */
@@ -106,6 +106,7 @@ static hr decode(void *sample)
   W.got++;
   if (W.runs[0] != 2 || W.runs[1] != 2) { W.order_bad++; return 0; }
   if (W.silent) return 0;
+  while (W.free_at && (int)(GetTickCount() - (DWORD)W.free_at) < 0) Sleep(1);
   if (W.slow) Sleep((DWORD)W.slow);
   word = picture_address;
   of(OUT_SAMPLE)->at = (int)&word;
@@ -161,7 +162,7 @@ static int method(thing *o, int i, int a, int b, int c, int d)
   case REN_MEM * 100 + 6: {
     u8 *p = 0; M((void *)a, 3, u8 **)((void *)a, &p);
     if (the_mode != 12 || W.runs[1] != 2) W.order_bad++;         /* never a picture while the plane is not ours */
-    W.address = *(u32 *)p; W.last++; return 0; }
+    W.address = *(u32 *)p; W.last++; if (W.draws) Sleep((DWORD)W.draws); if (W.holds) W.free_at = (int)(GetTickCount() + (DWORD)W.holds); return 0; }
   case OUT_SAMPLE * 100 + 3: *(void **)a = (void *)o->at; return 0;
   case OUT_SAMPLE * 100 + 11: return 4;
   }
@@ -221,6 +222,20 @@ static int untouched(void) { return !strstr(calls, "show") && !strstr(calls, "di
 static void up(void) { graph30_open(1280, 720, 320, 640, 748, 856); graph30_give(stream, (u32)settings_of(1280, 720)); graph30_place(10, 56, 748, 856); picture(1); until_state(G30_PICTURE, 3000); }
 static void fresh(void) { for (int i = 0; i < KINDS; i++) things[i].vt = table, things[i].refs = 0; HANDLE e = W.events; memset(&W, 0, sizeof W); W.events = e; calls[0] = said[0] = 0; }
 
+struct pace { int drawn, waited; };
+static struct pace sent_at_60(int ms, int together)
+{
+  DWORD from = GetTickCount(), t;
+  int sent = 0, drawn = -1, waited = 0;
+  while ((t = GetTickCount() - from) < (DWORD)ms) {
+    for (; sent < (int)(t * 60 / 1000) / together * together; sent++) picture(graph30_wants_key());
+    if (t + 2000 >= (DWORD)ms) { if (drawn < 0) drawn = (int)I.drawn; if ((int)whole > waited) waited = (int)whole; }
+    Sleep(2);
+  }
+  printf("      %d drawn in two seconds, %d waited\n", (int)I.drawn - drawn, waited);
+  return (struct pace){ (int)I.drawn - drawn, waited };
+}
+
 static HANDLE pm_held, pm_release;
 static DWORD WINAPI hold_renderer_lock(void *unused)
 {
@@ -232,10 +247,74 @@ static DWORD WINAPI hold_renderer_lock(void *unused)
   return 0;
 }
 
-int main(void)
+#define CARPLAY() graph30_open(748, 856, 0, 748, 748, 856)
+
+static int result(void)
+{
+  printf("%d checks, %d failed\n", checks, fails);
+  if (fails) printf("%s\n%s\n", calls, said);
+  return fails != 0;
+}
+
+static int at_60(void)
+{
+  struct pace p;
+  int n = settings_of(748, 856);
+  graph30_rate = 60;
+  fresh(); W.slow = 18;
+  CARPLAY(); graph30_give(stream, (u32)n); graph30_place(10, 56, 748, 856); picture(1); until_state(G30_PICTURE, 1000);
+  p = sent_at_60(4500, 1);
+  check("decoding is a little too slow for 60 a second, drawing takes nothing: at least 15 a second are still drawn", p.drawn >= 30);
+  graph30_close();
+
+  fresh(); W.slow = 18;
+  CARPLAY(); graph30_give(stream, (u32)n); picture(1);
+  for (int i = 0; i < 60; i++) picture(0);
+  graph30_place(10, 56, 748, 856);
+  p = sent_at_60(4500, 1);
+  check("the same with a second of pictures waiting from the start, which leaving some out does not make fewer", p.drawn >= 30);
+  graph30_close();
+
+  fresh(); W.slow = 8; W.draws = 16;
+  CARPLAY(); graph30_give(stream, (u32)n); graph30_place(10, 56, 748, 856); picture(1); until_state(G30_PICTURE, 1000);
+  p = sent_at_60(4000, 1);
+  check("drawing is what is too slow: some are left out, no more than 12 ever wait, and at least 15 a second are drawn", p.drawn >= 30 && p.waited <= 12);
+  graph30_close();
+
+  fresh(); W.slow = 9; W.holds = 11;
+  CARPLAY(); graph30_give(stream, (u32)n); graph30_place(10, 56, 748, 856); picture(1); until_state(G30_PICTURE, 1000);
+  p = sent_at_60(4500, 1);
+  check("the renderer returns at once, but the decoder waits for its memory: no more than 15 ever wait, and at least 15 a second are drawn", p.drawn >= 30 && p.waited <= 15);
+  graph30_close();
+
+  fresh(); W.slow = 10; W.draws = 0;
+  CARPLAY(); graph30_give(stream, (u32)n); graph30_place(10, 56, 748, 856); picture(1); until_state(G30_PICTURE, 1000);
+  p = sent_at_60(3600, 12);
+  check("they come twelve at a time, and the decoder is quick enough: as good as all are drawn", p.drawn >= 96);
+  graph30_close();
+
+  fresh(); W.slow = 8; W.draws = 4;
+  CARPLAY(); graph30_give(stream, (u32)n); graph30_place(10, 56, 748, 856); picture(1); until_state(G30_PICTURE, 1000);
+  p = sent_at_60(3600, 12);
+  check("the same when drawing takes a while, and there is still time for all", p.drawn >= 96);
+  graph30_close();
+
+  fresh(); W.slow = 18; W.holds = 11;
+  CARPLAY(); graph30_give(stream, (u32)n); picture(1);
+  for (int i = 0; i < 60; i++) picture(0);
+  graph30_place(10, 56, 748, 856);
+  sent_at_60(2000, 1); W.slow = 8;
+  p = sent_at_60(8000, 1);
+  check("leaving some out did not help, but does once the decoder is quicker: it catches up", p.drawn >= 30 && p.waited <= 15);
+  graph30_close();
+  return result();
+}
+
+int main(int argc, char **argv)
 {
   setvbuf(stdout, 0, _IONBF, 0);                       /* what was checked is seen even if the rest hangs */
   int n;
+  if (argc > 1 && !strcmp(argv[1], "at-60")) return at_60();
 
   /* 0: the run before died with its picture up */
   fresh(); file_there = 1; file_word = 2; the_mode = 12; graph30_check();
@@ -375,7 +454,6 @@ int main(void)
 
   /* 6: CarPlay, 748 wide, with the unit's own player loaded, as DiPO.exe does before each stream */
 #define PLAYER() (W.player = CreateEventW(0, 0, 0, L"AVCDECResEvent"))
-#define CARPLAY() graph30_open(748, 856, 0, 748, 748, 856)
   fresh(); PLAYER();
   check("held is seen", graph30_held());
   check("the unit's own player is ended, then all of the picture joins", CARPLAY() == 1 && !W.player && W.stops == 2 && strstr(calls, "player stop;player stop;mode"));
@@ -461,7 +539,5 @@ int main(void)
   t = GetTickCount();
   check("and it is not called again", CARPLAY() == 0 && GetTickCount() - t < 1000 && !W.made && W.stops == 0);
 
-  printf("%d checks, %d failed\n", checks, fails);
-  if (fails) printf("%s\n%s\n", calls, said);
-  return fails != 0;
+  return result();
 }
