@@ -19,12 +19,17 @@ Item {
     property int live: 0                          // 0: no, 1: the iPhone is asked, 2: its picture is there, below 0: why it ended
     property int pictureHeight: 0                 // of the iPhone's picture while it is on the screen
     signal fullScreenAsked()
-    signal command(int what, int value)           // 1: picture size, value 1 full and 0 the car's own; 2: show CarPlay, 0 ends it; 3: a finger comes down on it; 8: everything in the car is shut now; 10 to 18: the browser (view/web.h); 20: the look, 22: the colour of the buttons; 45: what the owner chose, letter by letter; 30: Android Auto on or off, 31: whether its picture's page is open, 32 to 36: Android.qml, 37: a button beside the knob, 60 to 63: a finger on its picture (auto/link.h)
+    signal command(int what, int value)           // 1: picture size, value 1 full and 0 the car's own; 2: show CarPlay, 0 ends it; 3: a finger comes down on it; 7: the map behind the wheel, 0 off, 1 to 3 what it shows (kinds below); 8: everything in the car is shut now; 10 to 18: the browser (view/web.h); 20: the look, 22: the colour of the buttons; 45: what the owner chose, letter by letter; 44: 1 the video chip decodes the map behind the wheel, 0 the processor; 30: Android Auto on or off, 31: whether its picture's page is open, 32 to 36: Android.qml, 37: a button beside the knob, 60 to 63: a finger on its picture (auto/link.h)
     property int webState: 0                      // the browser's, see Browser.qml
     property int webProgress: 0
     property int webTyping: 0
     property string webUrl: ""
     property string webTitle: ""
+    property int display: 0                       // behind the wheel: 1 the map, -1 no other screen
+    property int map: 0                           // the iPhone's map behind the wheel: 0 off, 1 waits for the iPhone, 2 it has to be connected again, 3 it is asked, 4 it sends none, 5 there; below 0: why not (MAP_ in view/unit.h)
+    property int chip: 0                          // 1: the car's video chip decodes that map, as it does CarPlay's own picture; 0: the processor does
+    property int kind: 0                          // what it shows, see kinds
+    property var kinds: ["Map and next turn", "Map only", "Next turn only"]
     property int android: 0                       // Android Auto's program: 0 off, 1 on, 2 it ends, -1 it has ended by itself; the others: Android.qml
     property int androidStage: 0                  // 6: Android Auto runs on the phone
     property int androidPicture: 0                // 1: the phone sends its picture
@@ -45,7 +50,7 @@ Item {
     property string chosen: ""                    // the owner's choices, view/online.c keeps them: the apps in the bar in their order | weather | fuel | welcome, 0: not wanted
     property var choices: chosen.split("|")
     property var apps: chosen === "" ? Object.keys(all) : choices[0].split(",").filter(function (a) { return all[a] !== undefined })
-    property var all: ({ android: ["Android", "phone"], web: ["Browser", "web"], news: ["News", "news"], wiki: ["Wikipedia", "wiki"], game: ["Lights off", "game"] })
+    property var all: ({ wheel: ["Wheel map", "turn"], android: ["Android", "phone"], web: ["Browser", "web"], news: ["News", "news"], wiki: ["Wikipedia", "wiki"], game: ["Lights off", "game"] })
     function wants(which) { return choices[which] !== "0" }          // 1 weather, 2 fuel, 3 the welcome
     function choose(which, value) {
         var c = [apps.join(","), wants(1) ? 1 : 0, wants(2) ? 1 : 0, wants(3) ? 1 : 0]
@@ -55,9 +60,9 @@ Item {
         chosen = s
     }
     function flip(app) { choose(0, (apps.indexOf(app) < 0 ? apps.concat(app) : apps.filter(function (a) { return a !== app })).join(",")) }
-    property int tab: 0                           // of the settings: 0 look, 1 home, 2 the phone, 3 the car
-    property var tabs: ["Look", "Home", "Phones", "Car"]
-    function openTab(which) { tab = which; page = "setup" }
+    property int tab: 0                           // of the settings: 0 look, 1 home, 2 the phone, 3 behind the wheel (the page "wheel"), 4 the car
+    property var tabs: ["Look", "Home", "Phones", "Wheel", "Car"]
+    function openTab(which) { if (which === 3) page = "wheel"; else { tab = which; page = "setup" } }
     property int pace: 220                        // ms that a page takes to come
     Theme { id: theme; accent: plane.accent < accents.length ? plane.accent : 0; day: plane.look === 1 || plane.look === 0 && carPage.day }
 
@@ -78,7 +83,7 @@ Item {
     property date now: new Date()
     Timer { interval: 2000; repeat: true; triggeredOnStart: true; running: true; onTriggered: plane.now = new Date() }
 
-    property string page: "home"                  // what full view shows: "home" the dashboard, "setup", "game", "web", "car", "android" Android Auto's settings, "aa" its picture
+    property string page: "home"                  // what full view shows: "home" the dashboard, "setup", "game", "web", "wheel", "car", "android" Android Auto's settings, "aa" its picture
     onPageChanged: {
         if (page !== "web") browser.close()
         if (!greeting.running) come.restart()
@@ -180,7 +185,7 @@ Item {
             Text {
                 objectName: "heading"
                 x: 92; y: 32; visible: plane.full && text !== ""
-                text: ({ "setup": "Settings", "android": "Android Auto", "aa": "Android Auto", "game": "Lights off", "weather": "Weather", "fuel": "Fuel prices", "town": "Your town" })[plane.page] || ""
+                text: ({ "setup": "Settings", "wheel": "Settings", "android": "Android Auto", "aa": "Android Auto", "game": "Lights off", "weather": "Weather", "fuel": "Fuel prices", "town": "Your town" })[plane.page] || ""
                 color: theme.text; font.pixelSize: 30
             }
             Text { objectName: "dateSmall"; x: parent.width - width - 36; y: 38; visible: plane.full && plane.page !== "home" && plane.page !== "web"; text: Qt.formatTime(plane.now, "hh:mm"); color: theme.text2; font.pixelSize: 24 }
@@ -253,7 +258,7 @@ Item {
                             x: 8 + index * room; y: 8; width: room; height: 108
                             Rectangle { anchors.fill: parent; radius: 26; visible: appPress.pressed; color: theme.line }
                             Image { anchors.horizontalCenter: parent.horizontalCenter; y: 18; width: 42; height: 42; source: plane.all[modelData][1] + theme.end }
-                            Rectangle { x: parent.width / 2 + 23; y: 16; width: 10; height: 10; radius: 5; color: theme.good; visible: modelData === "android" && plane.androidStage === 6 }
+                            Rectangle { x: parent.width / 2 + 23; y: 16; width: 10; height: 10; radius: 5; color: theme.good; visible: modelData === "wheel" && plane.map > 0 || modelData === "android" && plane.androidStage === 6 }
                             Text { anchors.horizontalCenter: parent.horizontalCenter; y: 72; text: plane.all[modelData][0]; color: theme.text2; font.pixelSize: 19 }
                             MouseArea {
                                 id: appPress
@@ -266,14 +271,14 @@ Item {
             }
             Row {                                       // the parts of the settings
                 objectName: "tabs"
-                x: 24; y: 104; spacing: 8; visible: plane.full && plane.page === "setup"
-                property int now: plane.tab
+                x: 24; y: 104; spacing: 8; visible: plane.full && (plane.page === "setup" || plane.page === "wheel")
+                property int now: plane.page === "wheel" ? 3 : plane.tab
                 Repeater {
                     model: plane.tabs
                     Item {
                         objectName: "tab" + index
                         property string label: modelData
-                        width: 169; height: 64
+                        width: 133.6; height: 64
                         Rectangle { anchors.fill: parent; radius: 32; visible: parent.parent.now !== index; color: theme.card }
                         Rectangle { anchors.fill: parent; radius: 32; visible: parent.parent.now === index; color: theme.main }
                         Rectangle { anchors.fill: parent; radius: 32; visible: tabPress.pressed; color: theme.line }
@@ -370,7 +375,7 @@ Item {
                 }
             }
             Panel {
-                y: 190; visible: plane.full && plane.page === "setup" && plane.tab === 3
+                y: 190; visible: plane.full && plane.page === "setup" && plane.tab === 4
                 Stop {
                     objectName: "learn"
                     name: "Doors, windows and tyres"; detail: !carPage.there ? "No word from the car yet" : carPage.known ? "Known. Wrong? Shut all, set again." : "Shut everything first, then set it."
@@ -378,6 +383,32 @@ Item {
                 }
                 Stop { objectName: "townStop"; name: "Your town"; detail: online.part[4] || "Not chosen. For weather and fuel."; action: online.part[4] ? "Change" : "Choose"; onTapped: { plane.townFor = "setup"; plane.page = "town" } }
                 Stop { objectName: "pictureStop"; name: "Picture of the car"; last: true; reached: plane.picture > 0; detail: plane.picture ? "Your own" : "The app's. Your own comes from a USB stick." }
+            }
+            Panel {
+                y: 190
+                visible: plane.full && plane.page === "wheel"
+                Toggle {
+                    objectName: "map"
+                    name: "iPhone's map"; on: plane.map > 0; onTapped: plane.command(7, on ? 0 : plane.kind + 1)
+                    reached: plane.map === 5
+                    detail: plane.map === 5 ? (plane.display === -1 ? "No other screen was found." : "On")
+                          : ["Off", "On. Connect the iPhone.", "Unplug the iPhone and connect it again.", "Asking the iPhone for its map.", "The iPhone sends no map."][plane.map]
+                          || ["The iPhone did not connect with it.", "The car's CarPlay program is out of reach.", "This car has another CarPlay program.", "The car has no second video decoder free."][-1 - plane.map]
+                }
+                Choice { objectName: "part"; name: "It shows"; options: ["Map and turn", "Map", "Next turn"]; current: plane.kind; enabled: plane.map > 0; onPicked: if (which !== current) plane.command(7, which + 1) }
+                Choice {
+                    objectName: "chip"
+                    name: "Decoded by"; last: true; options: ["Processor", "Video chip"]; current: plane.chip
+                    detail: "Used from the next connection on"
+                    onPicked: if (which !== current) plane.command(44, which)
+                }
+            }
+            Text {
+                objectName: "wheelNote"
+                x: 40; width: parent.width - 80; visible: plane.full && plane.page === "wheel"
+                y: 654
+                color: theme.text2; font.pixelSize: 24; wrapMode: Text.WordWrap
+                text: "Work in progress. It may stutter, freeze or stop CarPlay. If it does, turn it off. Show the car's own map behind the wheel first: this takes its place."
             }
             Weather { objectName: "weatherPage"; anchors.fill: parent; visible: plane.full && plane.page === "weather"; onPlaceAsked: { plane.townFor = "weather"; plane.page = "town" } }
             Fuel { objectName: "fuelPage"; anchors.fill: parent; visible: plane.full && plane.page === "fuel"; onPlaceAsked: { plane.townFor = "fuel"; plane.page = "town" } }

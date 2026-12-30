@@ -24,6 +24,7 @@ Lysview has:
 
 * **CarPlay**, with up to 60 pictures a second
 * **Android Auto** by cable, from aaayd's Android Auto+
+* **The driver display (work in progress)**: the iPhone's map behind the wheel, off until you turn it on
 * **The car**: doors, tailgate, windows, tyres, fuel and distance, with a message when a door is open or a tyre is low
 * **The weather** and **the cheapest fuel** near the car (Great Britain)
 * **News**, **Wikipedia** and a **Browser**, and **Lights off**, a small puzzle
@@ -32,6 +33,10 @@ Lysview has:
 > [!CAUTION]
 > **Installing unofficial software can permanently damage your car's head unit.** This software is provided as is, with no
 > warranty. You use it entirely at your own risk, and the authors accept no responsibility for any damage.
+
+> [!WARNING]
+> **The driver display is work in progress.** It can stutter, freeze or stop CarPlay, and the head unit may restart. It is off until you turn it on. If anything goes
+> wrong, turn it off.
 
 This is a personal project, updated for what its author wants to use. There is no promise of support, of fixes or of further versions.
 
@@ -115,6 +120,15 @@ If the car says *"a newer version is installed"*, build the file again with high
 
 It is by cable only so far, and shown in full view only.
 
+### Behind the wheel (work in progress)
+
+**Expect it to stutter, freeze or stop CarPlay.** Everything here is off until you turn it on. If it goes wrong, turn it off again, or restart the head unit.
+
+Show the car's own map behind the wheel first. The iPhone's takes its place, and the car's own comes back when you turn it off. It needs the 12.3-inch driver display. CarPlay is asked for 30 pictures a second instead of 60 while this is on.
+
+* **An iPhone's map**: tap **Wheel map**, turn on **iPhone's map**, then unplug the iPhone and connect it again. It is a map of its own and stays while Spotify or anything else is open in CarPlay.
+  The head unit's processor decodes it, so that the video chip is left to CarPlay. If it stutters or the unit gets slow, choose **Decoded by**, **Video chip**, and connect the iPhone again.
+
 ### Your own dashboard
 
 Tap the settings at the top right. **Look** has light or dark and five button colours. **Home** chooses which shortcuts are in the bar, in which order, and whether weather and fuel prices are there.
@@ -159,12 +173,16 @@ Put the folder `Lysview` that this makes onto a USB stick, and the stick into th
 The car's own program `DiPO.exe` talks to the iPhone, and still does. Lysview ([view/carplay.c](view/carplay.c)) writes a larger
 picture size into that program's memory, tells it that CarPlay is on the screen, reads the H.264 stream along with the car's own
 player, and shows it through a decoder of its own. Before it writes anything, it compares the running program with the one it was
-made for by a checksum. All of it is in memory, and a restart of the head unit removes it. The browser ([web/main.cpp](web/main.cpp)) is a program of its own, so a page that ends it does not end
+made for by a checksum. The iPhone's map comes from the same program: a small piece of code in its memory asks the iPhone for the second picture that CarPlay has for a car's
+instrument cluster ([view/inside.c](view/inside.c)). All of it is in memory, and a restart of the head unit removes it. The browser ([web/main.cpp](web/main.cpp)) is a program of its own, so a page that ends it does not end
 CarPlay. So is Android Auto ([auto/](auto/README.md)).
+
+`python tests/test_map.py` tests the code of the map behind the wheel on a computer, with a made-up display chip and CarPlay program. It needs Node.js.
 
 ## Licence
 
 * The app is under the [GPL 2.0](LICENSE). See [NOTICE.txt](NOTICE.txt).
+* The iPhone's map is decoded with FFmpeg's H.264 decoder (LGPL 2.1 or later), the same files as below, with what is in `h264/`.
 * Lysview for the IHU 3.0, in `ihu30/`, is under the GPL 2.0 too, and its layer for FFmpeg's decoder, `ihu30/h264/`, under the LGPL 2.1 or later. See [ihu30/NOTICE.txt](ihu30/NOTICE.txt).
 * Android Auto, everything in `auto/`, is a program of its own under the [GPL 3.0](auto/LICENSE). It includes [BearSSL](auto/third_party/bearssl/LICENSE.txt) (MIT) and FFmpeg's
   H.264 decoder ([LGPL 2.1 or later](auto/third_party/ffmpeg/COPYING.LGPLv2.1)): see [auto/THIRD-PARTY.md](auto/THIRD-PARTY.md).
@@ -185,6 +203,8 @@ CarPlay. So is Android Auto ([auto/](auto/README.md)).
   wrote the code that drives it
 * **mrmees** ([OpenAuto Prodigy](https://github.com/mrmees/openauto-prodigy) and [open-android-auto](https://github.com/mrmees/open-android-auto)) and **opencardev**
   ([aasdk](https://github.com/opencardev/aasdk)), on whose work Android Auto+ is built
+* **carl0sra1n** ([CivicAltScreen](https://github.com/carl0sra1n/CivicAltScreen)), **mossyhub** ([openautolink](https://github.com/mossyhub/openautolink)) and **luka-dev**
+  ([mib2q-carplay-rgi](https://github.com/luka-dev/mib2q-carplay-rgi)), who showed how an iPhone sends its map to a car
 * **Thomas Pornin** ([BearSSL](https://bearssl.org)) and the [FFmpeg](https://ffmpeg.org) developers
 * [OpenIHU](https://github.com/x119/OpenIHU)
 * **[Open-Meteo](https://open-meteo.com)**, whose weather this is (CC BY 4.0)
